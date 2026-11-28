@@ -12,7 +12,7 @@ import {
 import { auth } from "./config";
 import { USE_MOCKS, isLive } from "@/lib/api/config";
 import { ApiError, FRIENDLY_MESSAGES, apiFetch } from "@/lib/api/client";
-import type { LocationPreview, NearbyHood, VerifyLocationResult } from "@/lib/api/types";
+import type { LocationPreview, NearbyHood, VerificationSource, VerifyLocationResult } from "@/lib/api/types";
 import { distanceMeters } from "@/lib/geo";
 import { load, save } from "@/lib/api/mock/store";
 import { MOCK_HOOD_RADIUS_M, MOCK_NEARBY_HOODS, MOCK_NEARBY_LIMIT_M, MOCK_NEIGHBORHOOD } from "@/lib/api/mock/seed";
@@ -203,6 +203,8 @@ export async function verifyLocationApi(
   user: User,
   coords: { lat: number; lng: number },
   neighborhoodId?: string,
+  /** How the point was found, kept on the attempt (contract §47). */
+  source?: VerificationSource,
 ): Promise<VerifyLocationResult> {
   if (USE_MOCKS) {
     const lekki = MOCK_NEARBY_HOODS[0]!;
@@ -224,7 +226,7 @@ export async function verifyLocationApi(
   }
   return apiFetch(user, "/users/me/verify-location", {
     method: "POST",
-    json: { lng: coords.lng, lat: coords.lat, ...(neighborhoodId && { neighborhoodId }) },
+    json: { lng: coords.lng, lat: coords.lat, ...(neighborhoodId && { neighborhoodId }), ...(source && { source }) },
   });
 }
 

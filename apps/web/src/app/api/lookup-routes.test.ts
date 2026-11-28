@@ -179,3 +179,35 @@ describe("input the routes pass on to third parties", () => {
     expect(thirdParty()).not.toHaveBeenCalled();
   });
 });
+
+// Contract §47: one line per address lookup says what the geocoder made of it, without the street.
+describe("GET /api/geocode logs its outcome", () => {
+  const STREET = "12 Admiralty Way";
+  const lookUp = () => geocode(get(`/api/geocode?${new URLSearchParams({ street: STREET, area: "Lekki Phase 1", city: "Lagos" })}`, { as: "sc:ada" }));
+  const answer = (reply: (url: string) => Response | Promise<Response>) => vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => reply(String(input))));
+  const outcomes = (info: ReturnType<typeof vi.spyOn>) =>
+    info.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>).filter((l) => l.event === "geocode_outcome");
+
+  it.each([
+    ["street", 200, () => answer(() => Response.json([{ lat: "6.4478", lon: "3.4746" }]))],
+    ["area", 200, () => answer((url) => Response.json(url.includes("Admiralty") ? [] : [{ lat: "6.4478", lon: "3.4746" }]))],
+    ["not_found", 404, () => answer(() => Response.json([]))],
+    ["timeout", 504, () => answer(() => Promise.reject(new DOMException("The operation timed out.", "TimeoutError")))],
+    ["error", 500, () => answer(() => new Response("down", { status: 503 }))],
+  ] as const)("%s: one line, with the city and area but never the street", async (outcome, status, reply) => {
+    reply();
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect((await lookUp()).status).toBe(status);
+    expect(outcomes(info)).toEqual([{ event: "geocode_outcome", outcome, city: "Lagos", area: "Lekki Phase 1" }]);
+    for (const [line] of info.mock.calls) expect(String(line)).not.toMatch(/Admiralty|\b12\b/);
+  });
+
+  it("a refused or incomplete request looked nothing up, so it logs nothing", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    await geocode(get("/api/geocode?street=Admiralty%20Way&city=Lagos", { as: "sc:ada" }));
+    await lookUp().then(() => undefined); // signed in: logged once
+    await geocode(get("/api/geocode?street=Admiralty%20Way&area=Lekki&city=Lagos"));
+    expect(outcomes(info)).toHaveLength(1);
+  });
+});

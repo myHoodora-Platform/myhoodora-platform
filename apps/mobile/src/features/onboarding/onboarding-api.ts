@@ -1,5 +1,5 @@
 import type { User } from "@firebase/auth";
-import type { LocationPreview, VerifyLocationResult } from "@myhoodora/api-contract/types";
+import type { LocationPreview, VerificationSource, VerifyLocationResult } from "@myhoodora/api-contract/types";
 import { apiFetch } from "@/core/api/client";
 import type { Coords } from "@/core/location/location";
 
@@ -19,11 +19,12 @@ export function completeOnboarding(user: User, input: { displayName: string; add
 /**
  * Verifies the address. `neighborhoodId` is the Hood they confirmed from the preview: the API refuses
  * with 409 (nothing changed) if the point isn't in it, so nobody joins a Hood they didn't see.
+ * `source` (how the point was found) is kept on the attempt so we can see what works (contract §47).
  */
-export function verifyLocation(user: User, coords: Coords, neighborhoodId?: string): Promise<VerifyLocationResult> {
+export function verifyLocation(user: User, coords: Coords, neighborhoodId?: string, source?: VerificationSource): Promise<VerifyLocationResult> {
   return apiFetch(user, "/users/me/verify-location", {
     method: "POST",
-    json: { lat: coords.lat, lng: coords.lng, ...(neighborhoodId && { neighborhoodId }) },
+    json: { lat: coords.lat, lng: coords.lng, ...(neighborhoodId && { neighborhoodId }), ...(source && { source }) },
   });
 }
 

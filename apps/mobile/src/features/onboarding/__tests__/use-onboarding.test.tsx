@@ -75,7 +75,7 @@ describe("useOnboarding", () => {
     await waitFor(() => expect(hook.result.current.preview?.hood?.name).toBe("Lekki Phase 1"));
     await act(() => hook.result.current.confirm());
     expect(mockApi.completeOnboarding).toHaveBeenCalledWith(user, { displayName: "Ada Okafor", address: "12 Admiralty Way, Lekki Phase 1, Lagos", coords: HOME });
-    expect(mockApi.verifyLocation).toHaveBeenCalledWith(user, HOME, "h1");
+    expect(mockApi.verifyLocation).toHaveBeenCalledWith(user, HOME, "h1", "street");
     expect(mockStore.clearDraft).toHaveBeenCalledWith("u1");
     expect(hook.result.current.step).toBe("joined");
     expect(hook.result.current.joinedHood).toBe("Lekki Phase 1");
@@ -105,6 +105,18 @@ describe("useOnboarding", () => {
     expect(hook.result.current.address).toEqual({ street: "Admiralty Way", area: "Lekki Phase 1", city: "Lagos" });
     await act(async () => hook.result.current.editAddress({ street: "12 Admiralty Way" }));
     expect(hook.result.current.point).toEqual({ value: HOME, source: "gps", accuracyM: 25 });
+  });
+
+  it("says how the point was found when verifying: GPS here (contract §47)", async () => {
+    mockLocation.currentPosition.mockResolvedValue({ ok: true, coords: HOME, accuracyM: 25 });
+    mockLocation.reverseGeocode.mockResolvedValue({ address: "x", parts: { street: "12 Admiralty Way", area: "Lekki Phase 1", city: "Lagos" } });
+    const hook = await started();
+    await act(() => hook.result.current.locateMe());
+    await act(async () => hook.result.current.editName("Ada Okafor"));
+    await act(() => hook.result.current.toConfirm());
+    await waitFor(() => expect(hook.result.current.preview?.hood?.name).toBe("Lekki Phase 1"));
+    await act(() => hook.result.current.confirm());
+    expect(mockApi.verifyLocation).toHaveBeenCalledWith(user, HOME, "h1", "gps");
   });
 
   it("only the area found: no Hood is asked for, and joining is not offered", async () => {
@@ -164,7 +176,7 @@ describe("useOnboarding", () => {
     const hook = await typedAndConfirming();
     await waitFor(() => expect(hook.result.current.preview).not.toBeNull());
     await act(() => hook.result.current.confirm());
-    expect(mockApi.verifyLocation).toHaveBeenCalledWith(user, HOME, undefined);
+    expect(mockApi.verifyLocation).toHaveBeenCalledWith(user, HOME, undefined, "street");
     expect(hook.result.current.step).toBe("nearby");
     expect(hook.result.current.selectedHoodId).toBe("h2");
     await act(() => hook.result.current.requestToJoin());

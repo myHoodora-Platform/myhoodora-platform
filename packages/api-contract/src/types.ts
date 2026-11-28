@@ -530,6 +530,12 @@ export interface LocationPreview {
   cannotJoin?: string;
 }
 
+/**
+ * How a point was found, sent as `source` with POST /users/me/verify-location (contract §47): the device's
+ * GPS, a pin placed on the map, the typed street, only the typed area's middle, or a point saved on the account.
+ */
+export type VerificationSource = "gps" | "pin" | "street" | "area" | "saved";
+
 /** Result of POST /users/me/verify-location. */
 export interface VerifyLocationResult {
   verificationStatus: string;
