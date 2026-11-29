@@ -11,6 +11,7 @@ import { Button } from "@/shared/ui/button";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { StepProgress } from "@/shared/ui/step-progress";
 import { Text } from "@/shared/ui/text";
+import { HOME_PIN_ZOOM, HomePinPicker } from "./home-pin-picker";
 import { ConfirmStep, confirmButton, DetailsStep, FailedStep, JoinedStep, NearbyStep, OutsideStep, RequestedStep, VerifyingStep } from "./onboarding-steps";
 import { useOnboarding, type Step } from "./use-onboarding";
 
@@ -108,6 +109,31 @@ function Body({ o }: { o: ReturnType<typeof useOnboarding> }) {
   }
 }
 
+/** Step 2's buttons, and the map for placing a home when only the area was found. */
+function ConfirmActions({ o }: { o: ReturnType<typeof useOnboarding> }) {
+  const [placing, setPlacing] = useState(false);
+  const main = confirmButton(o);
+  return (
+    <>
+      <Button label={main.label} onPress={() => (main.placeOnMap ? setPlacing(true) : void o.confirm())} disabled={!main.enabled} />
+      <Button label="Back" variant="ghost" onPress={o.backToDetails} />
+      {o.point ? (
+        <HomePinPicker
+          visible={placing}
+          start={o.point.value}
+          zoom={HOME_PIN_ZOOM.area}
+          address={o.address}
+          onClose={() => setPlacing(false)}
+          onConfirm={(point) => {
+            setPlacing(false);
+            o.placePin(point);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
 /** Each step's buttons: the main action first, full width; the way back under it. */
 function Actions({ o, onLogout, showLogout }: { o: ReturnType<typeof useOnboarding>; onLogout: () => void; showLogout: boolean }) {
   const leaving = o.busy === "leaving";
@@ -123,15 +149,8 @@ function Actions({ o, onLogout, showLogout }: { o: ReturnType<typeof useOnboardi
           {showLogout ? <Button label="Log out" variant="ghost" onPress={onLogout} /> : null}
         </>,
       );
-    case "confirm": {
-      const main = confirmButton(o);
-      return footer(
-        <>
-          <Button label={main.label} onPress={() => void o.confirm()} disabled={!main.enabled} />
-          <Button label="Back" variant="ghost" onPress={o.backToDetails} />
-        </>,
-      );
-    }
+    case "confirm":
+      return footer(<ConfirmActions o={o} />);
     case "joined":
     case "requested":
       return footer(<Button label="Go to my feed" onPress={() => void o.finish()} loading={leaving} />);

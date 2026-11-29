@@ -136,6 +136,12 @@ export function useOnboarding() {
     setPoint((p) => (p && coordsFollowAddress(p.source) ? null : p));
   };
 
+  /** The person placed their home on the map: a trusted point, so its Hood is previewed as for GPS. */
+  const placePin = (coords: Coords) => {
+    setProblem(null);
+    setPoint({ value: coords, source: "pin", accuracyM: null });
+  };
+
   /** "Not at home right now?": look up the typed address instead of the phone's location. */
   const forgetLocation = () => {
     setPoint(null);
@@ -307,6 +313,7 @@ export function useOnboarding() {
     editName,
     editAddress,
     forgetLocation,
+    placePin,
     locateMe,
     toConfirm,
     backToDetails,

@@ -9,8 +9,11 @@ import { secureStorage } from "@/core/firebase/secure-storage";
  * Keystore, and is deleted on logout.
  */
 
-/** Where the coordinates came from: the phone (GPS), the typed street, only its area, or the account. */
-export type CoordsSource = "gps" | "street" | "area" | "saved";
+/**
+ * Where the coordinates came from: the phone (GPS), a pin the person placed on the map, the typed street,
+ * only its area, or the account. Drafts saved before "pin" existed still load: their values are a subset.
+ */
+export type CoordsSource = "gps" | "pin" | "street" | "area" | "saved";
 
 export interface OnboardingDraft {
   name: string;

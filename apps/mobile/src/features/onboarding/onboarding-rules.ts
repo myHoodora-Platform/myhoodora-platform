@@ -31,8 +31,9 @@ export function detailsErrors(name: string, address: AddressParts): DetailsError
 export const coordsFollowAddress = (source: CoordsSource | null) => source === "street" || source === "area" || source === "saved";
 
 /**
- * A point that is only the middle of the area can't decide a Hood: on the web the neighbour drags it onto
- * their home. The app has no map, so it asks for the phone's location or a street that can be found.
+ * A point that is only the middle of the area can't decide a Hood: the neighbour places their home on
+ * the map (HomePinPicker), which makes it a "pin", or uses the phone's location or a street that can be
+ * found. Installed builds without the map ask only for the latter two, so "area" must stay untrusted.
  */
 export const needsBetterPoint = (source: CoordsSource | null) => source === "area";
 

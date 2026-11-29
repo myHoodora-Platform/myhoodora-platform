@@ -119,6 +119,26 @@ describe("useOnboarding", () => {
     expect(mockApi.verifyLocation).toHaveBeenCalledWith(user, HOME, "h1", "gps");
   });
 
+  it("only the area found, then the home placed on the map: previews that pin's Hood and verifies it as a pin (Step 3)", async () => {
+    const PLACED = { lat: 6.4481, lng: 3.4733 };
+    const hook = await typedAndConfirming("area");
+    expect(mockApi.previewLocation).not.toHaveBeenCalled();
+    await act(async () => hook.result.current.placePin(PLACED));
+    expect(hook.result.current.point).toEqual({ value: PLACED, source: "pin", accuracyM: null });
+    await waitFor(() => expect(hook.result.current.preview?.hood?.name).toBe("Lekki Phase 1"));
+    expect(mockApi.previewLocation).toHaveBeenCalledWith(user, PLACED);
+    await act(() => hook.result.current.confirm());
+    expect(mockApi.verifyLocation).toHaveBeenCalledWith(user, PLACED, "h1", "pin");
+  });
+
+  it("a placed pin stays when the address is edited, as GPS does", async () => {
+    const PLACED = { lat: 6.4481, lng: 3.4733 };
+    const hook = await typedAndConfirming("area");
+    await act(async () => hook.result.current.placePin(PLACED));
+    await act(async () => hook.result.current.editAddress({ street: "14 Admiralty Way" }));
+    expect(hook.result.current.point).toEqual({ value: PLACED, source: "pin", accuracyM: null });
+  });
+
   it("only the area found: no Hood is asked for, and joining is not offered", async () => {
     const hook = await typedAndConfirming("area");
     expect(mockApi.previewLocation).not.toHaveBeenCalled();
