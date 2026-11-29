@@ -205,7 +205,7 @@ export function useOnboarding() {
     if (!point) return;
     setMilestone("matching");
     try {
-      const result = await verifyLocation(user, point.value, confirmedHood.current);
+      const result = await verifyLocation(user, point.value, confirmedHood.current, point.source);
       if (result.verificationStatus === "verified") {
         signal(user, "address_verified");
         setJoinedHood(preview?.hood?.name ?? null);

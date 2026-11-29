@@ -50,6 +50,9 @@ const RESULT: Record<string, string> = {
   mismatch: "Pin didn't match the address",
 };
 
+/** How an attempt's point was found (contract §47). */
+const ATTEMPT_SOURCE: Record<string, string> = { gps: "from GPS", pin: "pin placed on the map", street: "typed street", area: "area's middle", saved: "saved point" };
+
 export function NeighbourDetailPage({ uid }: { uid: string }) {
   const { can } = useAdminSession();
   const router = useRouter();
@@ -332,6 +335,7 @@ export function NeighbourDetailPage({ uid }: { uid: string }) {
                           <span className="text-xs text-muted-foreground">
                             {a.point.lat.toFixed(4)}, {a.point.lng.toFixed(4)} ·{" "}
                             {dateTimeLabel(a.at)}
+                            {a.source && ` · ${ATTEMPT_SOURCE[a.source]}`}
                           </span>
                         </span>
                         <StatusBadge

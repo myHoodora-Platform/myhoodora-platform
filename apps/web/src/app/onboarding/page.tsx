@@ -376,6 +376,7 @@ export default function OnboardingPage() {
           lng: coords?.lng || 0,
         },
         confirmedHoodId ?? undefined,
+        pinSource ?? undefined,
       );
       if (result.verificationStatus === "unverified") {
         const nearby = result.nearbyHoods ?? [];
@@ -411,7 +412,7 @@ export default function OnboardingPage() {
     }
     // The other outcomes stop here and wait for the user to choose what to
     // do next — see the buttons rendered for each state below.
-  }, [coords, confirmedHoodId, name, address, user, verifyLocation, completeOnboarding, router]);
+  }, [coords, pinSource, confirmedHoodId, name, address, user, verifyLocation, completeOnboarding, router]);
 
   // runVerification's identity changes on every AuthProvider re-render
   // (verifyLocation/completeOnboarding/router aren't stable references

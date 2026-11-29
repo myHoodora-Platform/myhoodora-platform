@@ -428,7 +428,8 @@ export class UsersService implements OnModuleInit {
     const { movingFrom, tooSoon } = this.hoodMove(user, match?.neighborhoodId);
 
     const result = !match ? ("outside_coverage" as const) : tooSoon ? ("mismatch" as const) : ("matched" as const);
-    const attempt = { at: new Date(), lat: dto.lat, lng: dto.lng, address: dto.address, result };
+    // `source` only when the client sent it: a missing one stays missing (contract §47).
+    const attempt = { at: new Date(), lat: dto.lat, lng: dto.lng, address: dto.address, ...(dto.source && { source: dto.source }), result };
     const attempts = [...(user.verificationAttempts ?? []), attempt].slice(-MAX_ATTEMPTS_KEPT);
 
     if (!match || tooSoon) {

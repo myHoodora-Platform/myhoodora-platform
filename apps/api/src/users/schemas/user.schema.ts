@@ -5,6 +5,14 @@ import { ACCOUNT_STATUSES, ROLES, VERIFICATION_STATUSES, type AccountStatus, typ
 
 export type UserDocument = HydratedDocument<User>;
 
+/**
+ * How a verification attempt's point was found (contract §47), as the client says: the device's GPS, a pin
+ * placed on the map, the typed street, only the typed area's middle, or a point saved on the account.
+ * Missing on attempts from before §47 and from app builds that don't send it.
+ */
+export const VERIFICATION_SOURCES = ["gps", "pin", "street", "area", "saved"] as const;
+export type VerificationSource = (typeof VERIFICATION_SOURCES)[number];
+
 @Schema({ timestamps: true, collection: "users" })
 export class User {
   @Prop({ required: true, unique: true, index: true })
@@ -139,10 +147,10 @@ export class User {
 
   /** Address-check history for staff review (bounded to the last 10). */
   @Prop({
-    type: [{ at: Date, lat: Number, lng: Number, address: String, result: String, _id: false }],
+    type: [{ at: Date, lat: Number, lng: Number, address: String, source: String, result: String, _id: false }],
     default: [],
   })
-  verificationAttempts!: { at: Date; lat: number; lng: number; address?: string; result: "matched" | "outside_coverage" | "low_accuracy" | "mismatch" }[];
+  verificationAttempts!: { at: Date; lat: number; lng: number; address?: string; source?: VerificationSource; result: "matched" | "outside_coverage" | "low_accuracy" | "mismatch" }[];
 
   /**
    * Hoods besides home that staff let this person read and hear alerts from (contract §31). Never

@@ -1749,3 +1749,14 @@ Plan WP-F. `admin.access`.
 
 - `GET /admin/dashboards/activation` → `{ rows[] { hood, light: green|amber|red, missing[], neighbours, items (30 d), teamItems, leads, welcome, moderator }, counts }`. Green = 15+ posts in 30 days, 5+ verified neighbours, a Hood Lead, a Hood Team welcome post and an assigned moderator; amber = people and some life; red = nearly empty. Reddest first.
 - `GET /admin/dashboards/challenge` → `{ startedAt, weekly[] { week, signups, invited, invitedVerified }, funnel (since the start, §43), builders, hoods (light counts), advice: keep_going|push_harder|consider_ending, why }`. Advice follows the plan: end when ≥ 80% of Hoods are activated or invite sign-ups haven't grown two weeks running; push when ≥ 30% are red; otherwise keep going.
+
+## 47. How a verification point was found (2026-11-28)
+
+Step 1 of the onboarding verification brief: record outcomes and their source, so later changes can be measured. Additive: builds that don't send `source` work as before.
+
+- `POST /users/me/verify-location` takes an optional `source`: `"gps"` (the device's location), `"pin"` (placed on the map), `"street"` (the typed street, found in the typed area), `"area"` (only the typed area's middle) or `"saved"` (a point saved on the account). Any other value is `400` and nothing is recorded. The response is unchanged.
+- Each `verificationAttempts` entry keeps `source` when the client sent one. A missing `source` stays missing: it is never defaulted. Attempts from before this change have none.
+- `GET /admin/neighbours/:uid` → `verificationAttempts[].source`, present only when recorded. The neighbour page shows it beside the point.
+- The shared type is `VerificationSource` (`packages/api-contract/src/types.ts`). The web sends the onboarding page's pin source; the app sends its point's source.
+- The web server's `GET /api/geocode` (web and app) logs one line per lookup: `{ "event": "geocode_outcome", "outcome", "city", "area" }`, where `outcome` is `street`, `area`, `not_found`, `timeout` or `error`. The street and house number are never logged. Refused or incomplete requests look nothing up and log nothing.
+- **Order:** the API deploys before the clients. Its `ValidationPipe` refuses unknown fields, so a client sending `source` to an older API gets `400`.

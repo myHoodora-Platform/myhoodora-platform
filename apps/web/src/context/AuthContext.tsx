@@ -28,7 +28,7 @@ import {
   requestHoodApi,
   cancelHoodRequestApi,
 } from "@/lib/firebase/auth";
-import type { LocationPreview, VerifyLocationResult } from "@/lib/api/types";
+import type { LocationPreview, VerificationSource, VerifyLocationResult } from "@/lib/api/types";
 import { ApiError, FRIENDLY_MESSAGES } from "@/lib/api/client";
 import {
   parseProfile,
@@ -93,7 +93,7 @@ interface AuthContextType {
     location?: { lat?: number; lng?: number; address?: string };
   }) => Promise<void>;
   /** `neighborhoodId`: the Hood they confirmed from previewLocation; the API refuses to put them anywhere else. */
-  verifyLocation: (coords: { lat: number; lng: number }, neighborhoodId?: string) => Promise<VerifyLocationResult>;
+  verifyLocation: (coords: { lat: number; lng: number }, neighborhoodId?: string, source?: VerificationSource) => Promise<VerifyLocationResult>;
   /** Which Hood a point would join, without verifying. */
   previewLocation: (coords: { lat: number; lng: number }) => Promise<LocationPreview>;
   /** Ask to join a nearby Hood (address outside every Hood). Staff approve it. */
@@ -325,9 +325,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     acceptProfile(user.uid, updatedProfile);
   };
 
-  const verifyLocation = async (coords: { lat: number; lng: number }, neighborhoodId?: string) => {
+  const verifyLocation = async (coords: { lat: number; lng: number }, neighborhoodId?: string, source?: VerificationSource) => {
     if (!user) throw new ApiError(FRIENDLY_MESSAGES.auth, 401, "auth");
-    const result = await withSessionCheck(() => verifyLocationApi(user, coords, neighborhoodId));
+    const result = await withSessionCheck(() => verifyLocationApi(user, coords, neighborhoodId, source));
     await refreshProfile();
     return result;
   };

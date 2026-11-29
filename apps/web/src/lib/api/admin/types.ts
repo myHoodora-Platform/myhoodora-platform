@@ -180,6 +180,8 @@ export interface VerificationAttempt {
   at: string;
   address: string;
   point: { lat: number; lng: number };
+  /** How the point was found (contract §47). Missing on older attempts and from builds that don't send it. */
+  source?: "gps" | "pin" | "street" | "area" | "saved";
   result: "matched" | "outside_coverage" | "low_accuracy" | "mismatch";
 }
 
