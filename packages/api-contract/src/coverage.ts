@@ -62,3 +62,29 @@ export function joinNames(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
+
+/**
+ * The sign-up forms' last City/LGA option: it reveals a text box for a city we're not live in yet. The
+ * typed value still goes into `address.city`.
+ */
+export const CITY_NOT_LISTED = "My city isn't listed";
+
+/** The cities' names, each once (a name can be a city in two states), in the list's order. */
+export function cityNames(cities: readonly CoverageCity[]): string[] {
+  const seen = new Set<string>();
+  return cities.map((c) => c.city).filter((name) => {
+    const key = name.trim().toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * The listed name a city matches, ignoring case and spaces at the ends, or undefined. A prefilled city
+ * (a draft, a saved profile, a GPS lookup) that isn't listed shows as "My city isn't listed", text kept.
+ */
+export function listedCity(names: readonly string[], city: string): string | undefined {
+  const key = city.trim().toLowerCase();
+  return key ? names.find((name) => name.trim().toLowerCase() === key) : undefined;
+}
