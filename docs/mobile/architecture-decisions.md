@@ -142,7 +142,12 @@ TanStack Query (server state), React Hook Form with Zod (same major as the web, 
 4. `PATCH /users/me/onboarding`.
 5. `verify-location` with the confirmed Hood ID. A 409 returns to the address step. Outside every Hood, the person can ask to join a nearby one.
 
-There is no map yet. When only the area was found, the app says so and suggests using the current location instead.
+**Update (29 Nov 2026, Step 3 of the onboarding verification brief): pin placement.** When only the area was found (`source: "area"`), the confirm step's main button is **"Place your home on the map"** instead of a disabled "Find your home first". It opens `HomePinPicker` (`features/onboarding/home-pin-picker.tsx`): a full-screen map starting on the area's middle (zoom 15, `HOME_PIN_ZOOM`), a fixed pin, a search in the typed area and city, and "use my location". What the person confirms becomes a `"pin"` point (`CoordsSource`); its Hood is previewed and confirmed like any other, and `verify-location` gets `source: "pin"` (contract §47). Moving the map looks nothing up, so dragging spends no geocoder quota.
+
+- The map, pin, search box and "use my location" are shared with the alert place picker as `PinMap` (`shared/map/pin-map.tsx`). The alert picker keeps its own behaviour: the Hood's boundary, a name looked up for each spot, and the 5 km reach.
+- `needsBetterPoint` is unchanged: `"area"` stays untrusted, because builds installed before this update have no map and rely on it.
+- It ships as an EAS Update: `@maplibre/maplibre-react-native` came in with alerts (`7b0b3ea`, 28 Oct), before the 1.0.1 version bump, so it's in the 1.0.1 native builds. Store builds older than that commit don't have it.
+- The confirm step still offers the phone's location, or editing the street, as before.
 
 ## ADR-008 · Turborepo and CI tasks · Accepted, done (CI checks run on every push)
 

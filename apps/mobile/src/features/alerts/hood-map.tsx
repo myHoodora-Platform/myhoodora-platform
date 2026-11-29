@@ -7,12 +7,9 @@ import { useTheme } from "@/shared/theme/theme";
 import { Text } from "@/shared/ui/text";
 import { alertKind } from "./alert-kinds";
 import { alertStatus } from "./alert-lifecycle";
+import { MAP_STYLE } from "@/shared/map/map-style";
 
-/**
- * The same free, keyless tiles as the web's maps (OpenFreeMap, OpenStreetMap data), in the app's
- * light or dark look.
- */
-export const MAP_STYLE = { light: "https://tiles.openfreemap.org/styles/liberty", dark: "https://tiles.openfreemap.org/styles/dark" } as const;
+export { MAP_STYLE } from "@/shared/map/map-style";
 const BRAND = "#147C73";
 
 /** A GeoJSON polygon approximating a circle of `radiusM` metres. */

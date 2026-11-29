@@ -319,7 +319,7 @@ export function ConfirmStep({ o }: { o: Onboarding }) {
             </Text>
           }
         >
-          {`We couldn't find ${o.address.street.trim() || "your street"} in ${o.address.area.trim() || "your area"}, so we can't tell which neighbourhood your home is in. Use your current location (best at home), or edit the street name.`}
+          {`We couldn't find ${o.address.street.trim() || "your street"} in ${o.address.area.trim() || "your area"}, so we can't tell which neighbourhood your home is in. Place your home on the map, use your current location (best at home), or edit the street name.`}
         </InlineAlert>
       ) : (
         <>
@@ -335,9 +335,12 @@ export function ConfirmStep({ o }: { o: Onboarding }) {
   );
 }
 
-/** The label of step 2's main button, and whether it can be pressed. */
-export function confirmButton(o: Onboarding): { label: string; enabled: boolean } {
-  if (o.point?.source === "area") return { label: "Find your home first", enabled: false };
+/**
+ * The label of step 2's main button, and whether it can be pressed. When only the area was found it opens
+ * the map instead (`placeOnMap`), so the neighbour can put the pin on their home.
+ */
+export function confirmButton(o: Onboarding): { label: string; enabled: boolean; placeOnMap?: true } {
+  if (o.point?.source === "area") return { label: "Place your home on the map", enabled: true, placeOnMap: true };
   if (!o.preview) return { label: "Checking…", enabled: false };
   const action = confirmAction(o.preview, o.point?.source ?? null);
   if (action.kind === "join") return { label: `Yes, join ${action.hoodName}`, enabled: true };

@@ -15,6 +15,8 @@ describe("step 1 checks", () => {
 
   it("an address edit only moves a point that came from the address", () => {
     expect(coordsFollowAddress("gps")).toBe(false);
+    // A pin placed on the map stays put too: the person put it on their home.
+    expect(coordsFollowAddress("pin")).toBe(false);
     expect(coordsFollowAddress("street")).toBe(true);
     expect(coordsFollowAddress("area")).toBe(true);
     expect(coordsFollowAddress("saved")).toBe(true);
@@ -28,6 +30,15 @@ describe("confirmAction", () => {
 
   it("never joins on an area's middle point: it could be the wrong Hood (contract §29)", () => {
     expect(confirmAction(inHood, "area").kind).toBe("blocked");
+  });
+
+  it("a pin the person placed on the map is trusted: they join the Hood it's in (Step 3)", () => {
+    expect(confirmAction(inHood, "pin")).toEqual({ kind: "join", hoodId: "h1", hoodName: "Lekki Phase 1" });
+    expect(confirmAction({ hood: null, nearbyHoods: [] }, "pin")).toEqual({ kind: "continue" });
+  });
+
+  it("an area's middle stays blocked whatever else changes: installed builds rely on it", () => {
+    expect(confirmAction({ hood: null, nearbyHoods: [] }, "area").kind).toBe("blocked");
   });
 
   it("says why a verified neighbour can't move yet", () => {

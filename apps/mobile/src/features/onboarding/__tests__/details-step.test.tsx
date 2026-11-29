@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { useEffect, useState } from "react";
 import type { AddressParts } from "@myhoodora/api-contract/lookups";
-import { DetailsStep } from "../onboarding-steps";
+import { confirmButton, DetailsStep } from "../onboarding-steps";
 import type { Onboarding } from "../use-onboarding";
 
 // The live cities, as the coverage list gives them (most Hoods first).
@@ -86,3 +86,19 @@ describe("DetailsStep address fields", () => {
     expect(screen.getByText("Add your city, e.g. “Lagos”.")).toBeTruthy();
   });
 });
+
+// Step 3: an area-only point opens the map instead of a disabled "Find your home first".
+describe("confirmButton", () => {
+  const LEKKI = { hood: { id: "h1", name: "Lekki Phase 1", city: "Lagos" }, nearbyHoods: [] };
+  const step = (source: string, preview: unknown = LEKKI) => ({ point: { value: { lat: 6.44, lng: 3.47 }, source, accuracyM: null }, preview }) as unknown as Onboarding;
+
+  it("only the area found: places the home on the map", () => {
+    expect(confirmButton(step("area", null))).toEqual({ label: "Place your home on the map", enabled: true, placeOnMap: true });
+  });
+
+  it("a placed pin joins the Hood it's in, like GPS", () => {
+    expect(confirmButton(step("pin"))).toEqual({ label: "Yes, join Lekki Phase 1", enabled: true });
+    expect(confirmButton(step("gps"))).toEqual({ label: "Yes, join Lekki Phase 1", enabled: true });
+  });
+});
+
