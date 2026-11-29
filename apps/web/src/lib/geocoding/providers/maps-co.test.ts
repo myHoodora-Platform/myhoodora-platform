@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MapsCoGeocodingProvider, partsOf, withoutHouseNumber } from "./maps-co";
+import { MapsCoGeocodingProvider, partsOf, streetOnly, withoutHouseNumber } from "./maps-co";
 
 // Ikeja's middle, an Allen Avenue in Ikeja (900 m away), and an Allen Avenue across Lagos (about 25 km).
 const IKEJA = { lat: "6.6018", lon: "3.3515" };
@@ -47,9 +47,44 @@ describe("geocode", () => {
     expect(queries()).toEqual(["Allen Avenue, Ikeja, Lagos", "Ikeja, Lagos"]);
   });
 
+  it("the whole address typed into the street field: looks up the street once, in the area given", async () => {
+    const queries = geocoder({ "Ikeja, Lagos": [IKEJA], "Allen Avenue, Ikeja, Lagos": [ALLEN_IKEJA] });
+    expect(await geocode("12 Allen Avenue, Ikeja, Lagos")).toEqual({ lat: 6.601, lng: 3.3597, precision: "street" });
+    // Without the guard the first query was "12 Allen Avenue, Ikeja, Lagos, Ikeja, Lagos", which finds nothing.
+    expect(queries()).toEqual(["12 Allen Avenue, Ikeja, Lagos", "Ikeja, Lagos", "Allen Avenue, Ikeja, Lagos"]);
+  });
+
   it("finds nothing rather than guess when neither the address nor the area is known", async () => {
     geocoder({ "Allen Avenue, Lagos": [ALLEN_IKEJA] });
     expect(await geocode("Allen Avenue", "Nowhere Estate")).toBeNull();
+  });
+});
+
+describe("streetOnly: the street field without the area or city typed after it", () => {
+  const parts = (street: string, area = "Ikeja", city = "Lagos") => streetOnly({ street, area, city });
+
+  it.each([
+    ["12 Allen Avenue, Ikeja, Lagos", "12 Allen Avenue"],
+    ["12 Allen Avenue, Ikeja", "12 Allen Avenue"],
+    ["12 Allen Avenue, Lagos", "12 Allen Avenue"],
+    ["12 Allen Avenue, Lagos, Ikeja", "12 Allen Avenue"],
+    ["12 Allen Avenue, IKEJA, lagos.", "12 Allen Avenue"],
+    ["12 Allen Avenue, Ikeja, Lagos State", "12 Allen Avenue"],
+    ["12 Allen Avenue, Ikeja, Lagos,", "12 Allen Avenue"],
+  ])("%s → %s", (typed, street) => expect(parts(typed)).toBe(street));
+
+  it.each([
+    // Nothing to remove: the street comes back exactly as typed.
+    ["12 Allen Avenue"],
+    ["Block 4, Flat 2, Allen Avenue"],
+    // Only whole parts after a comma: a street named after the area or city stays.
+    ["12 Ikeja Road"],
+    ["5 Lagos Street, Ikeja Road"],
+  ])("%s is left alone", (typed) => expect(parts(typed)).toBe(typed));
+
+  it("never empties the field: a street that is only the area or city stays as typed", () => {
+    expect(parts("Ikeja")).toBe("Ikeja");
+    expect(parts("Ikeja, Lagos")).toBe("Ikeja");
   });
 });
 

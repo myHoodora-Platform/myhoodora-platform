@@ -1,11 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowLeft, ArrowRight, Check, Hourglass, Info, Loader2, LocateFixed, MapPin, MapPinned, PartyPopper, Pencil, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import { Button } from "@myhoodora/ui/button";
 import { cn } from "@myhoodora/ui/utils";
 import { Field, fieldAria, fieldInputClass } from "@/components/shared/field";
-import { areaPreview } from "@/lib/coverage";
+import { CITY_NOT_LISTED, areaPreview, cityNames, listedCity } from "@/lib/coverage";
 import { useCoverage } from "@/lib/api/use-coverage";
 import { formatDistance } from "@/lib/format";
 import type { LocationPreview, NearbyHood } from "@/lib/api/types";
@@ -68,6 +69,58 @@ function locateLabel(locate: LocateState) {
   return { title: "Use my current location", detail: "Fastest and most accurate, best done at home" };
 }
 
+const NOT_LISTED = "__not_listed__";
+
+/**
+ * City/LGA, as Hoods name it (an LGA outside any city or big town): the cities we're live in, then
+ * "My city isn't listed", which reveals a text box. Either way the value is `address.city`. A city that
+ * isn't listed (prefilled from a draft, the profile or a GPS lookup) shows as not listed, its text kept.
+ */
+function CityField({ cities, city, onCity }: { cities: string[]; city: string; onCity: (city: string) => void }) {
+  const [notListed, setNotListed] = useState(false);
+  const listed = listedCity(cities, city);
+  const typing = notListed || (city.trim() !== "" && !listed);
+  return (
+    <div className="space-y-2">
+      <Field label="City/LGA" htmlFor="onb-city">
+        <select
+          {...fieldAria("onb-city")}
+          value={typing ? NOT_LISTED : (listed ?? "")}
+          onChange={(e) => {
+            const value = e.target.value;
+            setNotListed(value === NOT_LISTED);
+            // Choosing "not listed" starts an empty box, unless what's there is already typed text.
+            onCity(value === NOT_LISTED ? (listed ? "" : city) : value);
+          }}
+          className={fieldInputClass}
+        >
+          <option value="" disabled>
+            Choose your city
+          </option>
+          {cities.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+          <option value={NOT_LISTED}>{CITY_NOT_LISTED}</option>
+        </select>
+      </Field>
+      {typing && (
+        <Field label="Your city or LGA" htmlFor="onb-city-other">
+          <input
+            {...fieldAria("onb-city-other")}
+            value={city}
+            onChange={(e) => onCity(e.target.value)}
+            autoComplete="address-level2"
+            placeholder="e.g. Abeokuta"
+            className={fieldInputClass}
+          />
+        </Field>
+      )}
+    </div>
+  );
+}
+
 export function DetailsStep({ name, address, locate, pinKept, geocoding, error, onName, onAddress, onDetect, onUseTypedAddress, onNext }: DetailsStepProps) {
   const coverage = useCoverage();
   const detecting = locate.status === "detecting";
@@ -126,7 +179,8 @@ export function DetailsStep({ name, address, locate, pinKept, geocoding, error, 
             <span className="h-px flex-1 bg-border" /> {found ? "check it" : "or type it"} <span className="h-px flex-1 bg-border" />
           </div>
 
-          <Field label="House number and street" htmlFor="onb-street">
+          {/* "Street address", not "Address": the lookup adds the area and city itself (Step 2 of the brief). */}
+          <Field label="Street address" htmlFor="onb-street">
             <input
               {...fieldAria("onb-street", undefined, true)}
               value={address.street}
@@ -137,32 +191,17 @@ export function DetailsStep({ name, address, locate, pinKept, geocoding, error, 
             />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Area or estate" htmlFor="onb-area" hint="Many streets share a name. This tells us which is yours.">
+            <Field label="Area" htmlFor="onb-area" hint="Many streets share a name. This tells us which is yours.">
               <input
                 {...fieldAria("onb-area", undefined, true)}
                 value={address.area}
                 onChange={set("area")}
                 autoComplete="address-line2"
-                placeholder="e.g. Lekki Phase 1"
+                placeholder="e.g. Lekki Phase 1 or Magodo GRA"
                 className={fieldInputClass}
               />
             </Field>
-            <Field label="City" htmlFor="onb-city">
-              <input
-                {...fieldAria("onb-city", undefined, true)}
-                value={address.city}
-                onChange={set("city")}
-                autoComplete="address-level2"
-                list="onb-cities"
-                placeholder="e.g. Lagos"
-                className={fieldInputClass}
-              />
-              <datalist id="onb-cities">
-                {coverage.cities.map((c) => (
-                  <option key={`${c.state ?? ""}|${c.city}`} value={c.city} />
-                ))}
-              </datalist>
-            </Field>
+            <CityField cities={cityNames(coverage.cities)} city={address.city} onCity={(city) => onAddress({ ...address, city })} />
           </div>
           {pinKept && (
             <p className="text-xs text-muted-foreground">

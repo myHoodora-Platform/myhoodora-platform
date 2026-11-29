@@ -25,7 +25,9 @@ export class MapsCoGeocodingProvider implements GeocodingProvider {
    * alone, nor a street from elsewhere: when the street can't be placed, the middle of the area, marked
    * so the neighbour places their home on the map.
    */
-  async geocode({ street, area, city }: AddressParts): Promise<GeocodeResult | null> {
+  async geocode(address: AddressParts): Promise<GeocodeResult | null> {
+    const { area, city } = address;
+    const street = streetOnly(address);
     const road = withoutHouseNumber(street);
     const full = await this.search(`${street}, ${area}, ${city}`);
     const areaPoint = (await this.search(`${area}, ${city}`, 1))[0];
@@ -90,6 +92,21 @@ function nearest(candidates: Point[], area: Point): Point | undefined {
     .map((c) => ({ c, d: distanceMeters(c, area) }))
     .filter((x) => x.d <= STREET_NEAR_AREA_M)
     .sort((a, b) => a.d - b.d)[0]?.c;
+}
+
+/**
+ * The street field without the area or city typed after it: "12 Allen Avenue, Ikeja, Lagos" with area
+ * Ikeja and city Lagos is "12 Allen Avenue". The lookup adds the area and city itself, and repeating
+ * them makes the full address unfindable. Only whole parts after a comma, ignoring case; a street that
+ * is nothing but those is left as it was.
+ */
+export function streetOnly({ street, area, city }: AddressParts): string {
+  const key = (part: string) => part.trim().toLowerCase().replace(/\.$/, "");
+  const tails = new Set([area, city, city.trim() && `${city.trim()} State`].map(key).filter(Boolean));
+  const parts = street.split(",").map((p) => p.trim()).filter(Boolean);
+  let kept = parts.length;
+  while (kept > 1 && tails.has(key(parts[kept - 1]!))) kept--;
+  return kept === parts.length ? street : parts.slice(0, kept).join(", ");
 }
 
 /** "12 Admiralty Way" → "Admiralty Way": house numbers are rarely in the map data, and can make a street unfindable. */

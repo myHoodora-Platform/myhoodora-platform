@@ -1,8 +1,8 @@
-import { areaPreview } from "@myhoodora/api-contract/coverage";
+import { areaPreview, CITY_NOT_LISTED, cityNames, listedCity } from "@myhoodora/api-contract/coverage";
 import { errorMessage } from "@myhoodora/api-contract/errors";
 import { joinAddress } from "@myhoodora/api-contract/lookups";
-import { Check, Hourglass, Lock, LocateFixed, MapPin, MapPinned, Pencil, ShieldCheck, Tag, ThumbsUp, TriangleAlert } from "lucide-react-native";
-import { useRef, type ComponentType } from "react";
+import { Check, CircleAlert, Hourglass, Lock, LocateFixed, MapPin, MapPinned, Pencil, ShieldCheck, Tag, ThumbsUp, TriangleAlert } from "lucide-react-native";
+import { useRef, useState, type ComponentType } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View, type TextInput } from "react-native";
 import { MIN_TOUCH, tint, useTheme } from "@/shared/theme/theme";
 import { MascotLockup } from "@/shared/ui/brand";
@@ -114,12 +114,17 @@ function OrRule({ label }: { label: string }) {
 }
 
 export function DetailsStep({ o }: { o: Onboarding }) {
-  const coverage = useCoverage();
+  const t = useTheme();
+  const cities = cityNames(useCoverage());
   const streetRef = useRef<TextInput>(null);
   const areaRef = useRef<TextInput>(null);
   const cityRef = useRef<TextInput>(null);
   const gpsKept = o.point?.source === "gps";
-  const typedCity = o.address.city.trim().toLowerCase();
+  // City/LGA: the live cities as chips, then "My city isn't listed", which reveals the text box. A
+  // prefilled city that isn't listed (a draft, the profile, a GPS lookup) shows as not listed, text kept.
+  const [notListed, setNotListed] = useState(false);
+  const listed = listedCity(cities, o.address.city);
+  const typingCity = notListed || (o.address.city.trim() !== "" && !listed);
   return (
     <>
       <StepHeading title="Let's find your neighbourhood" body="Tell us your name and where you live, and we'll connect you with verified neighbours nearby." />
@@ -144,7 +149,7 @@ export function DetailsStep({ o }: { o: Onboarding }) {
         <OrRule label={gpsKept ? "CHECK IT" : "OR TYPE IT"} />
         <TextField
           ref={streetRef}
-          label="House number and street"
+          label="Street address"
           placeholder="e.g. 12 Admiralty Way"
           value={o.address.street}
           onChangeText={(street) => o.editAddress({ street })}
@@ -158,39 +163,65 @@ export function DetailsStep({ o }: { o: Onboarding }) {
         />
         <TextField
           ref={areaRef}
-          label="Area or estate"
-          placeholder="e.g. Lekki Phase 1"
+          label="Area"
+          placeholder="e.g. Lekki Phase 1 or Magodo GRA"
           value={o.address.area}
           onChangeText={(area) => o.editAddress({ area })}
           autoComplete="address-line2"
           textContentType="sublocality"
           autoCapitalize="words"
           returnKeyType="next"
-          onSubmitEditing={() => cityRef.current?.focus()}
+          onSubmitEditing={() => (typingCity ? cityRef.current?.focus() : undefined)}
           hint="Many streets share a name. This tells us which is yours."
           error={o.errors?.area}
           maxLength={100}
         />
-        <TextField
-          ref={cityRef}
-          label="City"
-          placeholder="e.g. Lagos"
-          value={o.address.city}
-          onChangeText={(city) => o.editAddress({ city })}
-          autoComplete="postal-address-locality"
-          textContentType="addressCity"
-          autoCapitalize="words"
-          returnKeyType="done"
-          onSubmitEditing={() => void o.toConfirm()}
-          error={o.errors?.city}
-          maxLength={100}
-        />
-        {/* The cities we're live in, one tap away (the web offers them as suggestions). */}
-        <View style={styles.chips} accessibilityLabel="Cities we're live in">
-          {coverage.map((c) => (
-            <Chip key={`${c.state ?? ""}|${c.city}`} label={c.city} selected={typedCity === c.city.toLowerCase()} onPress={() => o.editAddress({ city: c.city })} />
+        <Text variant="label">City/LGA</Text>
+        <View style={styles.chips} accessibilityLabel="City/LGA">
+          {cities.map((city) => (
+            <Chip
+              key={city}
+              label={city}
+              selected={!typingCity && listed === city}
+              onPress={() => {
+                setNotListed(false);
+                o.editAddress({ city });
+              }}
+            />
           ))}
+          <Chip
+            label={CITY_NOT_LISTED}
+            selected={typingCity}
+            onPress={() => {
+              setNotListed(true);
+              // A fresh box, unless what's there is already typed text.
+              if (listed) o.editAddress({ city: "" });
+            }}
+          />
         </View>
+        {typingCity ? (
+          <TextField
+            ref={cityRef}
+            label="Your city or LGA"
+            placeholder="e.g. Abeokuta"
+            value={o.address.city}
+            onChangeText={(city) => o.editAddress({ city })}
+            autoComplete="postal-address-locality"
+            textContentType="addressCity"
+            autoCapitalize="words"
+            returnKeyType="done"
+            onSubmitEditing={() => void o.toConfirm()}
+            error={o.errors?.city}
+            maxLength={100}
+          />
+        ) : o.errors?.city ? (
+          <View style={styles.fieldError} accessibilityLiveRegion="polite">
+            <CircleAlert size={15} color={t.colors.destructive} />
+            <Text variant="caption" tone="destructive" style={styles.flex}>
+              {o.errors.city}
+            </Text>
+          </View>
+        ) : null}
         {gpsKept ? (
           <Text variant="caption" tone="muted">
             We&apos;ll match you using the location we found. Not at home right now?{" "}
@@ -508,6 +539,7 @@ const styles = StyleSheet.create({
   line: { flex: 1, height: StyleSheet.hairlineWidth },
   ruleText: { fontSize: 12, letterSpacing: 0.6 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: -4 },
+  fieldError: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   link: { textDecorationLine: "underline" },
   addressRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderWidth: 1 },
   edit: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: MIN_TOUCH, paddingHorizontal: 4 },
