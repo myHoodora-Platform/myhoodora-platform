@@ -1,5 +1,5 @@
 import type { LocationPreview } from "@myhoodora/api-contract/types";
-import { confirmAction, coordsFollowAddress, detailsErrors, formatDistance, nameProblem } from "../onboarding-rules";
+import { confirmAction, coordsFollowAddress, detailsErrors, formatDistance, nameProblem, needsBetterPoint } from "../onboarding-rules";
 
 const address = { street: "12 Admiralty Way", area: "Lekki Phase 1", city: "Lagos" };
 const inHood: LocationPreview = { hood: { id: "h1", name: "Lekki Phase 1", city: "Lagos" }, nearbyHoods: [] };
@@ -20,6 +20,37 @@ describe("step 1 checks", () => {
     expect(coordsFollowAddress("street")).toBe(true);
     expect(coordsFollowAddress("area")).toBe(true);
     expect(coordsFollowAddress("saved")).toBe(true);
+  });
+});
+
+// Step 5: what step 1 asks for depends on "Are you at home right now?".
+describe("step 1 checks by path", () => {
+  const none = { street: "", area: "", city: "" };
+
+  it("at home: only the name; no address is asked for", () => {
+    expect(detailsErrors("Ada Okafor", none, true)).toBeNull();
+    expect(detailsErrors("A", none, true)).toEqual({ name: expect.any(String) });
+  });
+
+  it("not at home: the address is required", () => {
+    expect(detailsErrors("Ada Okafor", none, false)).toMatchObject({ street: expect.any(String) });
+    expect(detailsErrors("Ada Okafor", address, false)).toBeNull();
+  });
+
+  it("not answered: says so, and checks no address yet", () => {
+    expect(detailsErrors("Ada Okafor", none, null)).toEqual({ atHome: "Tell us whether you're at home right now." });
+  });
+});
+
+describe("points that must be placed on the home first", () => {
+  it("an area's middle, and a GPS fix looser than 500 m", () => {
+    expect(needsBetterPoint("area")).toBe(true);
+    expect(needsBetterPoint("gps", 501)).toBe(true);
+    expect(needsBetterPoint("gps", 500)).toBe(false);
+    expect(needsBetterPoint("gps", null)).toBe(false);
+    expect(needsBetterPoint("pin", 900)).toBe(false);
+    expect(confirmAction(inHood, "gps", 700).kind).toBe("blocked");
+    expect(confirmAction(inHood, "gps", 40).kind).toBe("join");
   });
 });
 

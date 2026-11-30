@@ -82,3 +82,13 @@ export function addressIssue({ street, area, city }: AddressParts): { field: Add
 export function addressProblem(address: AddressParts): string | null {
   return addressIssue(address)?.message ?? null;
 }
+
+/**
+ * "Are you at home right now?" → yes (Step 5 of the onboarding verification brief): the device's location
+ * is trusted as the home within this many metres. Further off, the map opens on it and the person moves
+ * the pin onto their home, which makes it a "pin" point.
+ */
+export const HOME_GPS_MAX_M = 500;
+
+/** Whether a GPS fix is too loose to join a Hood on: the person places their home from it instead. */
+export const gpsTooLoose = (accuracyM: number | null | undefined) => typeof accuracyM === "number" && accuracyM > HOME_GPS_MAX_M;

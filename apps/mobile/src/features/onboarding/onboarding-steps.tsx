@@ -1,7 +1,7 @@
 import { areaPreview, CITY_NOT_LISTED, cityNames, listedCity } from "@myhoodora/api-contract/coverage";
 import { errorMessage } from "@myhoodora/api-contract/errors";
-import { joinAddress } from "@myhoodora/api-contract/lookups";
-import { Check, CircleAlert, Hourglass, Lock, LocateFixed, MapPin, MapPinned, Pencil, ShieldCheck, Tag, ThumbsUp, TriangleAlert } from "lucide-react-native";
+import { gpsTooLoose, joinAddress } from "@myhoodora/api-contract/lookups";
+import { Check, CircleAlert, Hourglass, House, Keyboard, Lock, LocateFixed, MapPin, MapPinned, Pencil, ShieldCheck, Tag, ThumbsUp, TriangleAlert } from "lucide-react-native";
 import { useRef, useState, type ComponentType } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View, type TextInput } from "react-native";
 import { MIN_TOUCH, tint, useTheme } from "@/shared/theme/theme";
@@ -10,7 +10,7 @@ import { Chip } from "@/shared/ui/chip";
 import { InlineAlert } from "@/shared/ui/inline-alert";
 import { Text } from "@/shared/ui/text";
 import { TextField } from "@/shared/ui/text-field";
-import { confirmAction, formatAccuracy, formatDistance, LOOSE_GPS_M } from "./onboarding-rules";
+import { confirmAction, formatAccuracy, formatDistance, LOOSE_GPS_M, needsBetterPoint } from "./onboarding-rules";
 import { useCoverage } from "./use-coverage";
 import type { Onboarding } from "./use-onboarding";
 
@@ -58,57 +58,76 @@ function Badge({ Icon, tone = "primary" }: { Icon: IconType; tone?: "primary" | 
 
 // ── Step 1: name and address ────────────────────────────────────────────────
 
-function LocateCard({ o }: { o: Onboarding }) {
+/** One answer to "Are you at home right now?". */
+function ChoiceCard({ selected, Icon, title, detail, onPress }: { selected: boolean; Icon: IconType; title: string; detail: string; onPress: () => void }) {
   const t = useTheme();
-  const { locate } = o;
-  const found = locate.status === "found";
-  const title = locate.status === "locating" ? "Finding your location…" : found ? "Location found" : "Use my current location";
-  const detail =
-    locate.status === "locating"
-      ? "Allow location access if your phone asks."
-      : found
-        ? `We found you${locate.accuracyM ? ` (${formatAccuracy(locate.accuracyM)})` : ""}. Check your address below.`
-        : locate.status === "failed"
-          ? locate.message
-          : "Fastest and most accurate, best done at home. We use it once, to find your neighbourhood.";
   return (
     <Pressable
-      onPress={() => void o.locateMe()}
-      disabled={locate.status === "locating"}
-      accessibilityRole="button"
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
       accessibilityLabel={title}
       accessibilityHint={detail}
-      accessibilityState={{ busy: locate.status === "locating" }}
       style={({ pressed }) => [
-        styles.locate,
-        { borderColor: found ? t.colors.primary : t.colors.border, backgroundColor: pressed || found ? tint(t.colors.primary, 0.06) : t.colors.card, borderRadius: t.radius["2xl"] },
+        styles.choice,
+        { borderColor: selected ? t.colors.primary : t.colors.border, backgroundColor: pressed || selected ? tint(t.colors.primary, 0.06) : t.colors.card, borderRadius: t.radius["2xl"] },
       ]}
     >
-      <View style={[styles.locateIcon, { backgroundColor: t.colors.primary }]}>
-        {locate.status === "locating" ? <ActivityIndicator color={t.colors.primaryForeground} /> : <LocateFixed size={22} color={t.colors.primaryForeground} />}
-      </View>
-      <View style={styles.flex} accessibilityLiveRegion="polite">
-        <Text variant="label" style={styles.locateTitle}>
+      <Icon size={22} color={selected ? t.colors.primary : t.colors.mutedForeground} />
+      <View style={styles.flex}>
+        <Text variant="label" style={styles.choiceTitle}>
           {title}
         </Text>
-        <Text variant="caption" tone={locate.status === "failed" ? "default" : "muted"}>
+        <Text variant="caption" tone="muted">
           {detail}
         </Text>
       </View>
-      {found ? <Check size={20} color={t.colors.primary} /> : null}
+      {selected ? <Check size={20} color={t.colors.primary} /> : null}
     </Pressable>
   );
 }
 
-function OrRule({ label }: { label: string }) {
+/** At home: where the phone's location stands, and what to do when it can't be had. */
+function LocateStatus({ o }: { o: Onboarding }) {
   const t = useTheme();
+  const { locate } = o;
+  const found = locate.status === "found";
   return (
-    <View style={styles.rule}>
-      <View style={[styles.line, { backgroundColor: t.colors.border }]} />
-      <Text variant="caption" tone="muted" style={styles.ruleText}>
-        {label}
-      </Text>
-      <View style={[styles.line, { backgroundColor: t.colors.border }]} />
+    <View style={[styles.locate, { borderColor: found ? t.colors.primary : t.colors.border, backgroundColor: found ? tint(t.colors.primary, 0.06) : t.colors.card, borderRadius: t.radius["2xl"] }]}>
+      <View style={[styles.locateIcon, { backgroundColor: t.colors.primary }]}>
+        {locate.status === "locating" ? <ActivityIndicator color={t.colors.primaryForeground} /> : found ? <Check size={22} color={t.colors.primaryForeground} /> : <LocateFixed size={22} color={t.colors.primaryForeground} />}
+      </View>
+      <View style={[styles.flex, styles.locateBody]} accessibilityLiveRegion="polite">
+        {locate.status === "locating" ? (
+          <>
+            <Text variant="label">Finding your location…</Text>
+            <Text variant="caption" tone="muted">
+              Allow location access if your phone asks.
+            </Text>
+          </>
+        ) : found ? (
+          <>
+            <Text variant="label">Location found</Text>
+            <Text variant="caption" tone="muted">
+              {`${locate.accuracyM ? `${formatAccuracy(locate.accuracyM).replace(/^w/, "W")}. ` : ""}You'll check it on a map next.`}
+            </Text>
+          </>
+        ) : (
+          <>
+            <Text variant="label">{locate.status === "failed" ? locate.message : "We'll use your phone's location."}</Text>
+            <View style={styles.locateActions}>
+              <Text variant="label" tone="primary" onPress={() => void o.locateMe()} accessibilityRole="button" style={styles.link}>
+                {locate.status === "failed" ? "Try again" : "Use my location"}
+              </Text>
+              {locate.status === "failed" ? (
+                <Text variant="label" tone="primary" onPress={() => o.chooseAtHome(false)} accessibilityRole="button" style={styles.link}>
+                  Type your address instead
+                </Text>
+              ) : null}
+            </View>
+          </>
+        )}
+      </View>
     </View>
   );
 }
@@ -138,99 +157,112 @@ export function DetailsStep({ o }: { o: Onboarding }) {
         textContentType="name"
         autoCapitalize="words"
         returnKeyType="next"
-        onSubmitEditing={() => streetRef.current?.focus()}
+        onSubmitEditing={() => (o.atHome === false ? streetRef.current?.focus() : undefined)}
         hint="Use the name your neighbours know you by."
         error={o.errors?.name}
         maxLength={60}
       />
-      <View style={styles.group}>
-        <Text variant="label">Where do you live?</Text>
-        <LocateCard o={o} />
-        <OrRule label={gpsKept ? "CHECK IT" : "OR TYPE IT"} />
-        <TextField
-          ref={streetRef}
-          label="Street address"
-          placeholder="e.g. 12 Admiralty Way"
-          value={o.address.street}
-          onChangeText={(street) => o.editAddress({ street })}
-          autoComplete="address-line1"
-          textContentType="streetAddressLine1"
-          autoCapitalize="words"
-          returnKeyType="next"
-          onSubmitEditing={() => areaRef.current?.focus()}
-          error={o.errors?.street}
-          maxLength={100}
-        />
-        <TextField
-          ref={areaRef}
-          label="Area"
-          placeholder="e.g. Lekki Phase 1 or Magodo GRA"
-          value={o.address.area}
-          onChangeText={(area) => o.editAddress({ area })}
-          autoComplete="address-line2"
-          textContentType="sublocality"
-          autoCapitalize="words"
-          returnKeyType="next"
-          onSubmitEditing={() => (typingCity ? cityRef.current?.focus() : undefined)}
-          hint="Many streets share a name. This tells us which is yours."
-          error={o.errors?.area}
-          maxLength={100}
-        />
-        <Text variant="label">City/LGA</Text>
-        <View style={styles.chips} accessibilityLabel="City/LGA">
-          {cities.map((city) => (
-            <Chip
-              key={city}
-              label={city}
-              selected={!typingCity && listed === city}
-              onPress={() => {
-                setNotListed(false);
-                o.editAddress({ city });
-              }}
-            />
-          ))}
-          <Chip
-            label={CITY_NOT_LISTED}
-            selected={typingCity}
-            onPress={() => {
-              setNotListed(true);
-              // A fresh box, unless what's there is already typed text.
-              if (listed) o.editAddress({ city: "" });
-            }}
-          />
-        </View>
-        {typingCity ? (
-          <TextField
-            ref={cityRef}
-            label="Your city or LGA"
-            placeholder="e.g. Abeokuta"
-            value={o.address.city}
-            onChangeText={(city) => o.editAddress({ city })}
-            autoComplete="postal-address-locality"
-            textContentType="addressCity"
-            autoCapitalize="words"
-            returnKeyType="done"
-            onSubmitEditing={() => void o.toConfirm()}
-            error={o.errors?.city}
-            maxLength={100}
-          />
-        ) : o.errors?.city ? (
+      <View style={styles.group} accessibilityRole="radiogroup" accessibilityLabel="Are you at home right now?">
+        <Text variant="label">Are you at home right now?</Text>
+        <ChoiceCard selected={o.atHome === true} Icon={House} title="Yes, I'm at home" detail="We'll use your location: no address to type" onPress={() => o.chooseAtHome(true)} />
+        <ChoiceCard selected={o.atHome === false} Icon={Keyboard} title="No" detail="I'll type my address" onPress={() => o.chooseAtHome(false)} />
+        {o.errors?.atHome ? (
           <View style={styles.fieldError} accessibilityLiveRegion="polite">
             <CircleAlert size={15} color={t.colors.destructive} />
             <Text variant="caption" tone="destructive" style={styles.flex}>
-              {o.errors.city}
+              {o.errors.atHome}
             </Text>
           </View>
         ) : null}
-        {gpsKept ? (
-          <Text variant="caption" tone="muted">
-            We&apos;ll match you using the location we found. Not at home right now?{" "}
-            <Text variant="caption" tone="primary" onPress={o.forgetLocation} accessibilityRole="button" style={styles.link}>
-              Find the address above instead
-            </Text>
-          </Text>
-        ) : null}
+        {o.atHome === true ? <LocateStatus o={o} /> : null}
       </View>
+      {o.atHome === false ? (
+        <View style={styles.group}>
+          <TextField
+            ref={streetRef}
+            label="Street address"
+            placeholder="e.g. 12 Admiralty Way"
+            value={o.address.street}
+            onChangeText={(street) => o.editAddress({ street })}
+            autoComplete="address-line1"
+            textContentType="streetAddressLine1"
+            autoCapitalize="words"
+            returnKeyType="next"
+            onSubmitEditing={() => areaRef.current?.focus()}
+            error={o.errors?.street}
+            maxLength={100}
+          />
+          <TextField
+            ref={areaRef}
+            label="Area"
+            placeholder="e.g. Lekki Phase 1 or Magodo GRA"
+            value={o.address.area}
+            onChangeText={(area) => o.editAddress({ area })}
+            autoComplete="address-line2"
+            textContentType="sublocality"
+            autoCapitalize="words"
+            returnKeyType="next"
+            onSubmitEditing={() => (typingCity ? cityRef.current?.focus() : undefined)}
+            hint="Many streets share a name. This tells us which is yours."
+            error={o.errors?.area}
+            maxLength={100}
+          />
+          <Text variant="label">City/LGA</Text>
+          <View style={styles.chips} accessibilityLabel="City/LGA">
+            {cities.map((city) => (
+              <Chip
+                key={city}
+                label={city}
+                selected={!typingCity && listed === city}
+                onPress={() => {
+                  setNotListed(false);
+                  o.editAddress({ city });
+                }}
+              />
+            ))}
+            <Chip
+              label={CITY_NOT_LISTED}
+              selected={typingCity}
+              onPress={() => {
+                setNotListed(true);
+                // A fresh box, unless what's there is already typed text.
+                if (listed) o.editAddress({ city: "" });
+              }}
+            />
+          </View>
+          {typingCity ? (
+            <TextField
+              ref={cityRef}
+              label="Your city or LGA"
+              placeholder="e.g. Abeokuta"
+              value={o.address.city}
+              onChangeText={(city) => o.editAddress({ city })}
+              autoComplete="postal-address-locality"
+              textContentType="addressCity"
+              autoCapitalize="words"
+              returnKeyType="done"
+              onSubmitEditing={() => void o.toConfirm()}
+              error={o.errors?.city}
+              maxLength={100}
+            />
+          ) : o.errors?.city ? (
+            <View style={styles.fieldError} accessibilityLiveRegion="polite">
+              <CircleAlert size={15} color={t.colors.destructive} />
+              <Text variant="caption" tone="destructive" style={styles.flex}>
+                {o.errors.city}
+              </Text>
+            </View>
+          ) : null}
+          {gpsKept ? (
+            <Text variant="caption" tone="muted">
+              We&apos;ll match you using the location we found. Not at home right now?{" "}
+              <Text variant="caption" tone="primary" onPress={o.forgetLocation} accessibilityRole="button" style={styles.link}>
+                Find the address above instead
+              </Text>
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       <PrivacyNote />
     </>
   );
@@ -291,6 +323,8 @@ function Verdict({ o }: { o: Onboarding }) {
 export function ConfirmStep({ o }: { o: Onboarding }) {
   const t = useTheme();
   const source = o.point?.source ?? null;
+  // A GPS fix looser than HOME_GPS_MAX_M is placed on the map from where it fell (Step 5).
+  const looseGps = source === "gps" && gpsTooLoose(o.point?.accuracyM);
   return (
     <>
       <StepHeading title="Is this your neighbourhood?" body="It decides whose posts you see and who you can message, so check it before you join." />
@@ -298,19 +332,21 @@ export function ConfirmStep({ o }: { o: Onboarding }) {
       <View style={[styles.addressRow, { borderColor: t.colors.border, borderRadius: t.radius["2xl"], backgroundColor: t.colors.card }]}>
         <MapPin size={20} color={t.colors.primary} />
         <View style={styles.flex}>
-          <Text variant="label">Your address</Text>
+          <Text variant="label">{o.atHome ? "Your current location" : "Your address"}</Text>
           <Text variant="caption" tone="muted">
-            {joinAddress(o.address)}
+            {o.atHome ? "No address needed: only your neighbourhood's name is shown to others." : joinAddress(o.address)}
           </Text>
         </View>
-        <Pressable onPress={o.backToDetails} accessibilityRole="button" accessibilityLabel="Edit your address" hitSlop={10} style={styles.edit}>
+        <Pressable onPress={o.backToDetails} accessibilityRole="button" accessibilityLabel={o.atHome ? "Change how we find your home" : "Edit your address"} hitSlop={10} style={styles.edit}>
           <Pencil size={14} color={t.colors.primary} />
           <Text variant="label" tone="primary">
             Edit
           </Text>
         </Pressable>
       </View>
-      {source === "area" ? (
+      {looseGps ? (
+        <InlineAlert tone="warning">{`Your phone placed you ${formatAccuracy(o.point!.accuracyM!)}. Move the pin onto your home.`}</InlineAlert>
+      ) : source === "area" ? (
         <InlineAlert
           tone="warning"
           action={
@@ -342,9 +378,9 @@ export function ConfirmStep({ o }: { o: Onboarding }) {
  * the map instead (`placeOnMap`), so the neighbour can put the pin on their home.
  */
 export function confirmButton(o: Onboarding): { label: string; enabled: boolean; placeOnMap?: true } {
-  if (o.point?.source === "area") return { label: "Place your home on the map", enabled: true, placeOnMap: true };
+  if (o.point && needsBetterPoint(o.point.source, o.point.accuracyM)) return { label: "Place your home on the map", enabled: true, placeOnMap: true };
   if (!o.preview) return { label: "Checking…", enabled: false };
-  const action = confirmAction(o.preview, o.point?.source ?? null);
+  const action = confirmAction(o.preview, o.point?.source ?? null, o.point?.accuracyM);
   if (action.kind === "join") return { label: `Yes, join ${action.hoodName}`, enabled: true };
   if (action.kind === "blocked") return { label: "You can't join yet", enabled: false };
   return { label: "Continue", enabled: true };
@@ -537,12 +573,12 @@ const styles = StyleSheet.create({
   group: { gap: 12 },
   note: { flexDirection: "row", gap: 10, padding: 12, alignItems: "flex-start" },
   badge: { width: 76, height: 76, borderRadius: 38, alignItems: "center", justifyContent: "center", alignSelf: "center" },
-  locate: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderWidth: 1.5, minHeight: MIN_TOUCH + 24 },
-  locateIcon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  locateTitle: { fontSize: 16 },
-  rule: { flexDirection: "row", alignItems: "center", gap: 10 },
-  line: { flex: 1, height: StyleSheet.hairlineWidth },
-  ruleText: { fontSize: 12, letterSpacing: 0.6 },
+  choice: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderWidth: 1.5, minHeight: MIN_TOUCH + 16 },
+  choiceTitle: { fontSize: 16 },
+  locate: { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 14, borderWidth: 1.5 },
+  locateIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  locateBody: { gap: 4 },
+  locateActions: { flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 4, paddingTop: 2 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: -4 },
   fieldError: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   link: { textDecorationLine: "underline" },

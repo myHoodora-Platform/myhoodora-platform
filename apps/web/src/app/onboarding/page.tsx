@@ -18,7 +18,7 @@ import {
 } from "@/features/onboarding/draft";
 import { OnboardingShell } from "@/features/onboarding/onboarding-shell";
 import { CITY_FALLBACK_PARAM, type GeocodeResult } from "@myhoodora/api-contract/lookups";
-import { addressProblem, EMPTY_ADDRESS, joinAddress, pinFollowsAddress, splitAddress, type AddressParts, type PinSource } from "@/features/onboarding/address";
+import { EMPTY_ADDRESS, joinAddress, pinFollowsAddress, pinNeedsPlacing, splitAddress, stepOneProblem, type AddressParts, type AtHome, type PinSource } from "@/features/onboarding/address";
 import { ConfirmStep, DetailsStep, NearbyHoodsStep, RequestSentStep, VerifyStep, type LocateState } from "@/features/onboarding/steps";
 import type { LocationPreview, NearbyHood } from "@/lib/api/types";
 
@@ -34,8 +34,6 @@ const LOCAL_CHECK_MIN_MS = 300;
 const PREVIEW_SETTLE_MS = 250;
 
 // Same bounds as the API's OnboardingDto.displayName (2–60 characters).
-const NAME_MIN = 2;
-const NAME_MAX = 60;
 
 function saveErrorMessage(err: unknown): string {
   // Validation errors carry the API's own explanation; everything else
@@ -72,6 +70,8 @@ export default function OnboardingPage() {
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(
     null,
   );
+  /** "Are you at home right now?" (Step 5): at home, the device's location and no address; not, the typed address. */
+  const [atHome, setAtHome] = useState<AtHome>(null);
   const [pinSource, setPinSource] = useState<PinSource | null>(null);
   /** Where the last looked-up "area" pin came from: the area's middle, or the city's (§48). */
   const [pinBasis, setPinBasis] = useState<GeocodeResult["basis"] | null>(null);
@@ -118,11 +118,9 @@ export default function OnboardingPage() {
   // shouldn't have to retype their address), then the Firebase display name.
   // Runs once, when the profile is known.
   const restoredRef = useRef(false);
-  const [restored, setRestored] = useState(false);
   useEffect(() => {
     if (restoredRef.current || !user || profileStatus !== "ready") return;
     restoredRef.current = true;
-    setRestored(true);
     const draft = readOnboardingDraft(user.uid);
     if (draft?.name || joinAddress(draft?.address ?? EMPTY_ADDRESS)) {
       setName(draft!.name);
@@ -130,6 +128,7 @@ export default function OnboardingPage() {
       setCoords(draft!.coords);
       setPinSource(draft!.pinSource);
       setPinBasis(draft!.pinBasis ?? null);
+      setAtHome(draft!.atHome ?? null);
       if (draft!.step === 2 && draft!.coords) setStep(2);
     } else if (profile?.displayName || profile?.location?.address) {
       setName(profile.displayName || user.displayName || "");
@@ -152,8 +151,8 @@ export default function OnboardingPage() {
   useEffect(() => {
     if (!restoredRef.current || !user || step > 2) return;
     if (!name.trim() && !joinAddress(address)) return;
-    saveOnboardingDraft(user.uid, { name, address, coords, pinSource, pinBasis, step });
-  }, [user, name, address, coords, pinSource, pinBasis, step]);
+    saveOnboardingDraft(user.uid, { name, address, coords, pinSource, pinBasis, atHome, step });
+  }, [user, name, address, coords, pinSource, pinBasis, atHome, step]);
 
   // Redirect away only if the person is fully done (onboarded *and*
   // verified) when they first land here, and only check this once. It must
@@ -174,65 +173,44 @@ export default function OnboardingPage() {
     }
   }, [loading, profile, profileStatus, router]);
 
-  // The device's location, and the address there to check and edit. GPS only: a network (IP) location
-  // is a city at best, and matching on it put people in the wrong Hood. `auto`: on arrival, so a refusal
-  // is no error, and fields the neighbour has already typed in are kept.
-  const detectLocation = (auto = false) => {
+  // The device's location, once they've said they're at home: high accuracy, never on arrival (Step 5),
+  // and never turned into an address (nothing is saved on their behalf). GPS only: a network (IP)
+  // location is a city at best, and matching on it put people in the wrong Hood. A fix that arrives
+  // after they've chosen to type their address instead is dropped.
+  const locateTicket = useRef(0);
+  const detectLocation = () => {
+    const ticket = ++locateTicket.current;
     if (!navigator.geolocation) {
-      setLocate({ status: "failed", message: "Your browser can't share your location. Type your address below." });
+      setLocate({ status: "failed", message: "Your browser can't share your location." });
       return;
     }
     setLocate({ status: "detecting" });
     setOnboardingError(null);
     navigator.geolocation.getCurrentPosition(
-      async (position) => {
+      (position) => {
+        if (ticket !== locateTicket.current) return;
         const { latitude: lat, longitude: lng, accuracy } = position.coords;
         setCoords({ lat, lng });
         setPinSource("gps");
         setAccuracyM(accuracy);
         setLocate({ status: "found", accuracyM: accuracy });
-        try {
-          const res = await fetch(`/api/reverse-geocode?lat=${lat}&lng=${lng}`);
-          if (!res.ok) return;
-          const found = ((await res.json()) as { parts?: AddressParts }).parts;
-          if (!found) return;
-          setAddress((typed) => ({
-            street: (auto && typed.street.trim()) || found.street || typed.street,
-            area: (auto && typed.area.trim()) || found.area || typed.area,
-            city: (auto && typed.city.trim()) || found.city || typed.city,
-          }));
-        } catch (err) {
-          // They can still type the address; the pin is what matters.
-          console.error("Reverse geocoding failed", err);
-        }
       },
       (error) => {
+        if (ticket !== locateTicket.current) return;
         console.error(error);
         setLocate({
           status: "failed",
           message:
             error.code === error.PERMISSION_DENIED
-              ? auto
-                ? "Location is off for this site. Type your address below, or allow location and tap here."
-                : "Location access was denied. Allow it for this site and tap here, or type your address below."
+              ? "Location is off for this site."
               : error.code === error.POSITION_UNAVAILABLE
-                ? "Your device couldn't find its location just now. Check Location Services is on, or type your address below."
-                : "Finding your location took too long. Tap to try again, or type your address below.",
+                ? "Your device couldn't find its location just now."
+                : "Finding your location took too long.",
         });
       },
       { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 },
     );
   };
-
-  // Find them as soon as they arrive, unless they already have an address (a draft, or an earlier try).
-  const autoLocatedRef = useRef(false);
-  useEffect(() => {
-    if (autoLocatedRef.current || !restored || step !== 1) return;
-    autoLocatedRef.current = true;
-    if (!coords && !joinAddress(address)) detectLocation(true);
-    // Once, after the restore.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restored, step]);
 
   const forgetPin = () => {
     setCoords(null);
@@ -241,29 +219,31 @@ export default function OnboardingPage() {
     setLocate({ status: "idle" });
   };
 
+  /** The path: at home asks the device now (any earlier point is replaced); not at home drops a GPS fix. */
+  const chooseAtHome = (home: boolean) => {
+    setAtHome(home);
+    setOnboardingError(null);
+    locateTicket.current++;
+    if (home) {
+      forgetPin();
+      detectLocation();
+    } else if (pinSource === "gps") {
+      forgetPin();
+    } else {
+      setLocate({ status: "idle" });
+    }
+  };
+
   const handleNextStep = async () => {
     if (step === 1) {
-      const trimmedName = name.trim();
-      if (!trimmedName) {
-        setOnboardingError("Please enter your name.");
-        return;
-      }
-      if (trimmedName.length < NAME_MIN) {
-        setOnboardingError(`Your name needs at least ${NAME_MIN} characters.`);
-        return;
-      }
-      if (trimmedName.length > NAME_MAX) {
-        setOnboardingError(`Please keep your name to ${NAME_MAX} characters or fewer.`);
-        return;
-      }
-      const problem = addressProblem(address);
+      const problem = stepOneProblem({ name, atHome, address, pinSource });
       if (problem) {
         setOnboardingError(problem);
         return;
       }
       setOnboardingError(null);
 
-      if (!coords) {
+      if (!atHome && !coords) {
         setGeocoding(true);
         try {
           // Ask for the city's middle when nothing else is found (§48): the pin is then placed by hand.
@@ -299,7 +279,7 @@ export default function OnboardingPage() {
     previewLocationRef.current = previewLocation;
   }, [previewLocation]);
   useEffect(() => {
-    if (step !== 2 || !coords || pinSource === "area") return;
+    if (step !== 2 || !coords || pinNeedsPlacing(pinSource, accuracyM)) return;
     let cancelled = false;
     setPreviewing(true);
     setPreviewError(null);
@@ -319,7 +299,7 @@ export default function OnboardingPage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [step, coords, pinSource, previewNonce]);
+  }, [step, coords, pinSource, accuracyM, previewNonce]);
 
   const handleConfirm = () => {
     setConfirmedHoodId(preview?.hood?.id ?? null);
@@ -354,8 +334,9 @@ export default function OnboardingPage() {
       try {
         await completeOnboarding({
           displayName: name.trim(),
+          // At home: the point only. No address is asked for, and none is made up for them (Step 5).
           location: {
-            address: joinAddress(address),
+            ...(!atHome && { address: joinAddress(address) }),
             lat: coords?.lat || 0,
             lng: coords?.lng || 0,
           },
@@ -418,7 +399,7 @@ export default function OnboardingPage() {
     }
     // The other outcomes stop here and wait for the user to choose what to
     // do next — see the buttons rendered for each state below.
-  }, [coords, pinSource, confirmedHoodId, name, address, user, verifyLocation, completeOnboarding, router]);
+  }, [coords, pinSource, atHome, confirmedHoodId, name, address, user, verifyLocation, completeOnboarding, router]);
 
   // runVerification's identity changes on every AuthProvider re-render
   // (verifyLocation/completeOnboarding/router aren't stable references
@@ -507,12 +488,14 @@ export default function OnboardingPage() {
       {step === 1 && (
         <DetailsStep
           name={name}
+          atHome={atHome}
           address={address}
           locate={locate}
-          pinKept={coords !== null && !pinFollowsAddress(pinSource)}
+          pinKept={atHome === false && coords !== null && !pinFollowsAddress(pinSource)}
           geocoding={geocoding}
           error={onboardingError}
           onName={setName}
+          onAtHome={chooseAtHome}
           onAddress={(value) => {
             setAddress(value);
             // A pin looked up from the address is out of date once the address changes. One from GPS or
@@ -529,6 +512,7 @@ export default function OnboardingPage() {
       )}
       {step === 2 && (
         <ConfirmStep
+          atHome={atHome}
           address={address}
           coords={coords}
           pinSource={pinSource}

@@ -22,6 +22,8 @@ export interface OnboardingDraft {
   source: CoordsSource | null;
   /** For an "area" point: the area's middle, or the city's when the area wasn't found (contract §48). */
   basis?: GeocodeResult["basis"];
+  /** "Are you at home right now?" (Step 5): the path chosen; missing or null before they answered. */
+  atHome?: boolean | null;
   /** How far off the phone said it might be, in metres (GPS only). */
   accuracyM: number | null;
   /** The step reached, so returning resumes there. */

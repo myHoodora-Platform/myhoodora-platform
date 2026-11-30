@@ -13,6 +13,8 @@ export interface OnboardingDraft {
   pinSource: PinSource | null;
   /** For an "area" pin: the area's middle, or the city's when the area wasn't found (contract §48). */
   pinBasis?: GeocodeResult["basis"] | null;
+  /** "Are you at home right now?" (Step 5): the path chosen, or null/missing before they answered. */
+  atHome?: boolean | null;
   /** Last step reached (1 or 2), so a refresh resumes where they were. */
   step?: number;
 }
