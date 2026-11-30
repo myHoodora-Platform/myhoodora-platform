@@ -20,7 +20,7 @@ import {
   saveNeighbours,
   type NeighbourRecord,
 } from "./mock-db";
-import type { AccountStatus, AdminHood, AdminNeighbour, AdminRole, AiOperatorStatus, CreateHoodInput, HoodDetail, HoodFootprint, HoodLead, HoodPlace, HoodStatus, ListQuery, NeighbourActionInput, NeighbourDetail, Page, VerificationCase, VerificationStatus } from "./types";
+import type { AccountStatus, AdminHood, AdminNeighbour, AdminRole, AiOperatorStatus, CreateHoodInput, HoodDetail, HoodFootprint, HoodLead, HoodPlace, HoodStatus, ListQuery, LookupOutcomeReport, NeighbourActionInput, NeighbourDetail, Page, VerificationCase, VerificationStatus } from "./types";
 
 // ── Neighbours ──────────────────────────────────────────────────────────────
 
@@ -157,6 +157,12 @@ export async function bulkNeighbours(user: User, uids: string[], input: Neighbou
 const distanceMeters = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => Math.round(haversine(a, b));
 
 /** live: GET /admin/verification */
+/** What the address lookup found over the last `days` (contract §49). Live only: it's counted by the API. */
+export async function getLookupOutcomes(user: User, days: number): Promise<LookupOutcomeReport> {
+  if (!isLive("admin.verification")) throw new ApiError("Address lookups need the live API. Turn off preview mode to see them.", 503, "server");
+  return adminGet(user, "/lookup-outcomes", { days });
+}
+
 export async function listVerification(user: User, query: ListQuery & { status?: "pending_review" | "failed" } = {}): Promise<Page<VerificationCase>> {
   if (isLive("admin.verification")) return adminGet(user, "/verification", query);
   return mock(() => {

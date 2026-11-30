@@ -1,7 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { guardLookup } from "@/lib/auth/lookup-guard";
 import { CITY_FALLBACK_PARAM } from "@myhoodora/api-contract/lookups";
 import { getCoverage } from "@/lib/api/coverage";
+import { API_BASE_URL } from "@/lib/api/config";
 import { geocodingProvider, type AddressParts, type GeocodeOptions } from "@/lib/geocoding";
 
 /** Per part. The API keeps the whole address to 200 characters. */
@@ -28,11 +29,27 @@ async function cityFallback(params: URLSearchParams, city: string): Promise<Geoc
 }
 
 /**
- * One structured line per lookup, so we can see where addresses aren't found. City and area only: the
- * street and house number are personal data and are never logged.
+ * One structured line per lookup, so we can see where addresses aren't found, and the same counted by
+ * the API for the Verification page (§49), since the host keeps logs only briefly. City and area only:
+ * the street and house number are personal data and are never logged or sent.
  */
 function logOutcome(outcome: GeocodeOutcome, { city, area }: Pick<AddressParts, "city" | "area">) {
   console.info(JSON.stringify({ event: "geocode_outcome", outcome, city, area }));
+  const key = process.env.LOOKUP_OUTCOMES_KEY?.trim();
+  if (!key) return;
+  // After the answer has gone: counting never slows a lookup down, and a lost count doesn't matter.
+  after(() =>
+    fetch(`${API_BASE_URL}/internal/lookup-outcomes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-lookup-key": key },
+      body: JSON.stringify({ outcome, city, area }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(3_000),
+    }).then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
 }
 
 /**
