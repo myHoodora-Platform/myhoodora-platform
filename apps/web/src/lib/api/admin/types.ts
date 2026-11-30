@@ -505,7 +505,11 @@ export interface HoodSpread {
   hoods: { open: number; withNeighbours: number; empty: number; activated: number };
   /** Neighbours a Hood needs to count as activated (the activation dashboard's bar). */
   activatedAt: number;
-  neighbours: { verified: number; inClosedHoods: number; notInAHood: number; awaitingReview: number };
+  neighbours: { verified: number; inClosedHoods: number; withoutHood: number };
+  /** Everyone signed up and not closed, by where they are with verification. */
+  people: { total: number; verified: number; pendingReview: number; failed: number; neverTried: number; rejected: number };
+  /** Join requests staff haven't answered, by the Hood asked for (top 20). */
+  joinRequests: { total: number; byHood: { id: string; name: string; city: string; requests: number }[] };
   concentration: { top5Share: number; medianPerHood: number };
   buckets: { label: string; hoods: number }[];
   byState: (PlaceSpread & { state: string })[];

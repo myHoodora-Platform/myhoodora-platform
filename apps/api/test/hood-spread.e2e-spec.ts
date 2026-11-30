@@ -30,8 +30,16 @@ describe("Neighbour spread across Hoods", () => {
     await t.member("archived0", ids["Old Estate"]!);
     // Closed accounts don't count; people not yet verified are counted apart.
     await t.member("gone", ids.Yaba!, { deactivatedAt: new Date() } as never);
+    // Everyone else, by where they are with verification.
     await t.user("new1");
-    await t.user("waiting", { verificationStatus: "pending_review" } as never);
+    await t.user("waiting", { verificationStatus: "pending_review", requestedHood: { id: ids.Yaba!, name: "Yaba", requestedAt: new Date() } } as never);
+    await t.user("waiting2", { verificationStatus: "pending_review", requestedHood: { id: ids.Yaba!, name: "Yaba", requestedAt: new Date() } } as never);
+    await t.user("waiting3", { verificationStatus: "pending_review", requestedHood: { id: ids.Bodija!, name: "Bodija", requestedAt: new Date() } } as never);
+    await t.user("reviewOnly", { verificationStatus: "pending_review" } as never);
+    await t.user("tried", { verificationAttempts: [{ at: new Date(), lat: 9.05, lng: 7.49, result: "outside_coverage" }] } as never);
+    await t.user("refused", { verificationStatus: "rejected" } as never);
+    // Verified with no Hood at all: not "in a paused or archived Hood".
+    await t.user("staffNoHood", { verificationStatus: "verified", role: "moderator" } as never);
     await t.member("admin1", ids["Lekki Phase 1"]!, { role: "admin" });
   });
   afterAll(() => t.close());
@@ -42,8 +50,10 @@ describe("Neighbour spread across Hoods", () => {
     // The demo and archived Hoods aren't open places.
     expect(s.hoods).toEqual({ open: 4, withNeighbours: 3, empty: 1, activated: 1 });
     expect(s.activatedAt).toBe(5);
-    // 7 in Lekki (6 + the admin), 1 in Yaba, 2 in Bodija, 1 in the demo Hood, 1 in the archived one.
-    expect(s.neighbours).toEqual({ verified: 12, inClosedHoods: 2, notInAHood: 2, awaitingReview: 1 });
+    // 7 in Lekki (6 + the admin), 1 in Yaba, 2 in Bodija, 1 in the demo Hood, 1 in the archived one, 1 with none.
+    expect(s.neighbours).toEqual({ verified: 13, inClosedHoods: 2, withoutHood: 1 });
+    // The Hood Team's system account isn't a person, and closed accounts aren't counted.
+    expect(s.people).toEqual({ total: 20, verified: 13, pendingReview: 4, failed: 1, neverTried: 1, rejected: 1 });
     expect(s.concentration.top5Share).toBeCloseTo(1);
     expect(s.concentration.medianPerHood).toBe(1.5);
     expect(s.buckets).toEqual([
@@ -72,6 +82,17 @@ describe("Neighbour spread across Hoods", () => {
       ["Yaba", 1],
     ]);
     expect(s.emptyHoods).toEqual([{ id: ids.Surulere, name: "Surulere", city: "Lagos", state: "Lagos" }]);
+  });
+
+  it("lists the join requests waiting, by the Hood asked for", async () => {
+    const s = (await t.http.get("/api/v1/admin/insights/spread").set(t.auth("admin1")).expect(200)).body;
+    expect(s.joinRequests).toEqual({
+      total: 3,
+      byHood: [
+        { id: ids.Yaba, name: "Yaba", city: "Lagos", requests: 2 },
+        { id: ids.Bodija, name: "Bodija", city: "Ibadan", requests: 1 },
+      ],
+    });
   });
 
   it("is for staff", async () => {

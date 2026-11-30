@@ -51,7 +51,7 @@ function Tile({ label, value, note }: { label: string; value: string; note?: str
 
 /** The spread, loaded. */
 export function SpreadView({ data }: { data: HoodSpread }) {
-  const { hoods, neighbours } = data;
+  const { hoods, neighbours, people } = data;
   const inOpen = neighbours.verified - neighbours.inClosedHoods;
   return (
     <>
@@ -62,7 +62,14 @@ export function SpreadView({ data }: { data: HoodSpread }) {
         <Tile
           label="Verified neighbours"
           value={neighbours.verified.toLocaleString()}
-          note={neighbours.inClosedHoods ? `${neighbours.inClosedHoods.toLocaleString()} in paused or archived Hoods` : undefined}
+          note={
+            [
+              neighbours.inClosedHoods && `${neighbours.inClosedHoods.toLocaleString()} in paused or archived Hoods`,
+              neighbours.withoutHood && `${neighbours.withoutHood.toLocaleString()} with no Hood`,
+            ]
+              .filter(Boolean)
+              .join(" · ") || `${pct(neighbours.verified, people.total)} of sign-ups`
+          }
         />
         <Tile
           label="Neighbours per Hood"
@@ -70,13 +77,39 @@ export function SpreadView({ data }: { data: HoodSpread }) {
           note={inOpen ? `The 5 biggest Hoods hold ${Math.round(data.concentration.top5Share * 100)}%` : undefined}
         />
         <Tile
-          label="Not in a Hood yet"
-          value={neighbours.notInAHood.toLocaleString()}
-          note={neighbours.awaitingReview ? `${neighbours.awaitingReview.toLocaleString()} waiting for review` : "Signed up, not verified"}
+          label="Not verified yet"
+          value={(people.total - people.verified).toLocaleString()}
+          note={people.pendingReview ? `${people.pendingReview.toLocaleString()} waiting for review` : "Signed up, not in a Hood"}
         />
       </dl>
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <Panel title="Everyone signed up" action={<span className="text-sm font-semibold">{people.total.toLocaleString()} people</span>}>
+          <Bars
+            rows={[
+              { label: "Verified", value: people.verified },
+              { label: "Waiting for review", value: people.pendingReview },
+              { label: "Check failed", value: people.failed },
+              { label: "Never tried", value: people.neverTried },
+              { label: "Rejected", value: people.rejected },
+            ]}
+          />
+          <p className="mt-3 text-xs text-muted-foreground">Not closed. &ldquo;Check failed&rdquo;: they tried, but the address wasn&apos;t in a Hood they could join.</p>
+        </Panel>
+        <Panel title="Join requests waiting" action={<span className="text-sm font-semibold">{data.joinRequests.total.toLocaleString()} in all</span>}>
+          {data.joinRequests.byHood.length ? (
+            <Bars rows={data.joinRequests.byHood.map((h) => ({ label: `${h.name}, ${h.city}`, value: h.requests }))} />
+          ) : (
+            <p className="text-sm text-muted-foreground">No one is waiting to join a Hood.</p>
+          )}
+          {data.joinRequests.total > 0 && (
+            <p className="mt-3 text-xs">
+              <Link href="/admin/verification" className="font-semibold text-primary hover:underline">
+                Review them in Verification
+              </Link>
+            </p>
+          )}
+        </Panel>
         <Panel title="Hoods by number of neighbours">
           <Bars rows={data.buckets.map((b) => ({ label: b.label, value: b.hoods }))} unit=" Hoods" />
         </Panel>

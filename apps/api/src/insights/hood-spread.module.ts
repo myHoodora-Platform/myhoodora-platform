@@ -43,11 +43,23 @@ export interface HoodSpread {
     verified: number;
     /** Of those, in a Hood that's paused or archived now. */
     inClosedHoods: number;
-    /** Signed up but not verified into a Hood (not closed). */
-    notInAHood: number;
-    /** Of those, waiting for staff (asked for review or to join a Hood). */
-    awaitingReview: number;
+    /** Of those, with no Hood at all (staff accounts, for example). */
+    withoutHood: number;
   };
+  /** Everyone signed up and not closed, by where they are with verification. They add up to the total. */
+  people: {
+    total: number;
+    verified: number;
+    /** Asked for review or to join a Hood: waiting for staff. */
+    pendingReview: number;
+    /** Tried to verify, and the check didn't place them (outside coverage, or a refused move). */
+    failed: number;
+    /** Signed up and never tried to verify. */
+    neverTried: number;
+    rejected: number;
+  };
+  /** Requests to join a Hood that staff haven't answered, by the Hood asked for, most first (top 20). */
+  joinRequests: { total: number; byHood: { id: string; name: string; city: string; requests: number }[] };
   /** Share of neighbours (in open Hoods) in the 5 biggest Hoods, 0 to 1; and the median Hood's count. */
   concentration: { top5Share: number; medianPerHood: number };
   buckets: { label: string; hoods: number }[];
@@ -73,7 +85,7 @@ export class HoodSpreadService {
   async spread(): Promise<HoodSpread> {
     // People only: not closed, and not system accounts such as the Hood Team's.
     const people = { purgedAt: null, deactivatedAt: null, provider: { $ne: "system" } };
-    const [hoods, perHood, notInAHood, awaitingReview] = await Promise.all([
+    const [hoods, perHood, statuses, requests] = await Promise.all([
       // Open, real places: rows from before migration 002 have isActive instead of status.
       this.col("neighborhoods")
         .find({ $or: [{ status: "active" }, { status: { $exists: false }, isActive: { $ne: false } }], reviewDemo: { $ne: true } })
@@ -82,8 +94,18 @@ export class HoodSpreadService {
       this.col("users")
         .aggregate<{ _id: string | null; n: number }>([{ $match: { ...people, verificationStatus: "verified" } }, { $group: { _id: "$neighborhoodId", n: { $sum: 1 } } }])
         .toArray(),
-      this.col("users").countDocuments({ ...people, verificationStatus: { $ne: "verified" } }),
-      this.col("users").countDocuments({ ...people, verificationStatus: "pending_review" }),
+      this.col("users")
+        .aggregate<{ _id: { status: string | null; tried: boolean }; n: number }>([
+          { $match: people },
+          { $group: { _id: { status: "$verificationStatus", tried: { $gt: [{ $size: { $ifNull: ["$verificationAttempts", []] } }, 0] } }, n: { $sum: 1 } } },
+        ])
+        .toArray(),
+      this.col("users")
+        .aggregate<{ _id: string; name: string; n: number }>([
+          { $match: { ...people, verificationStatus: "pending_review", "requestedHood.id": { $type: "string" } } },
+          { $group: { _id: "$requestedHood.id", name: { $first: "$requestedHood.name" }, n: { $sum: 1 } } },
+        ])
+        .toArray(),
     ]);
 
     const counts = new Map(perHood.map((r) => [String(r._id), r.n]));
@@ -91,6 +113,16 @@ export class HoodSpreadService {
     const openIds = new Set(open.map((h) => h.id));
     const verified = perHood.reduce((sum, r) => sum + r.n, 0);
     const inOpen = open.reduce((sum, h) => sum + h.neighbours, 0);
+    const tally = { verified: 0, pendingReview: 0, failed: 0, neverTried: 0, rejected: 0 };
+    for (const { _id, n } of statuses) {
+      if (_id.status === "verified") tally.verified += n;
+      else if (_id.status === "pending_review") tally.pendingReview += n;
+      else if (_id.status === "rejected") tally.rejected += n;
+      // "unverified" (or missing, on the oldest accounts): split by whether they ever tried.
+      else if (_id.tried) tally.failed += n;
+      else tally.neverTried += n;
+    }
+    const hoodById = new Map(open.map((h) => [h.id, h]));
 
     const place = <K extends string>(keyOf: (h: (typeof open)[number]) => K) => {
       const by = new Map<K, PlaceSpread & { sample: (typeof open)[number] }>();
@@ -119,10 +151,18 @@ export class HoodSpreadService {
       activatedAt: ACTIVATED.neighbours,
       neighbours: {
         verified,
-        // Verified into a Hood that isn't open now (paused or archived), or none at all.
-        inClosedHoods: perHood.filter((r) => !openIds.has(String(r._id))).reduce((sum, r) => sum + r.n, 0),
-        notInAHood,
-        awaitingReview,
+        // Verified into a Hood that isn't open now (paused or archived)...
+        inClosedHoods: perHood.filter((r) => r._id != null && r._id !== "" && !openIds.has(String(r._id))).reduce((sum, r) => sum + r.n, 0),
+        // ...or into none at all.
+        withoutHood: perHood.filter((r) => r._id == null || r._id === "").reduce((sum, r) => sum + r.n, 0),
+      },
+      people: { total: Object.values(tally).reduce((a, b) => a + b, 0), ...tally },
+      joinRequests: {
+        total: requests.reduce((sum, r) => sum + r.n, 0),
+        byHood: requests
+          .map((r) => ({ id: String(r._id), name: hoodById.get(String(r._id))?.name ?? r.name, city: hoodById.get(String(r._id))?.city ?? "Not set", requests: r.n }))
+          .sort((a, b) => b.requests - a.requests || a.name.localeCompare(b.name))
+          .slice(0, 20),
       },
       concentration: { top5Share: inOpen ? sizes.slice(0, 5).reduce((a, b) => a + b, 0) / inOpen : 0, medianPerHood: median },
       buckets: BUCKETS.map((b) => ({ label: b.label, hoods: sizes.filter((n) => n >= b.min && n <= b.max).length })),
