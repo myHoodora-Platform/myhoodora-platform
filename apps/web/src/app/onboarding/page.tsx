@@ -17,6 +17,7 @@ import {
   saveOnboardingDraft,
 } from "@/features/onboarding/draft";
 import { OnboardingShell } from "@/features/onboarding/onboarding-shell";
+import { CITY_FALLBACK_PARAM, type GeocodeResult } from "@myhoodora/api-contract/lookups";
 import { addressProblem, EMPTY_ADDRESS, joinAddress, pinFollowsAddress, splitAddress, type AddressParts, type PinSource } from "@/features/onboarding/address";
 import { ConfirmStep, DetailsStep, NearbyHoodsStep, RequestSentStep, VerifyStep, type LocateState } from "@/features/onboarding/steps";
 import type { LocationPreview, NearbyHood } from "@/lib/api/types";
@@ -72,6 +73,8 @@ export default function OnboardingPage() {
     null,
   );
   const [pinSource, setPinSource] = useState<PinSource | null>(null);
+  /** Where the last looked-up "area" pin came from: the area's middle, or the city's (§48). */
+  const [pinBasis, setPinBasis] = useState<GeocodeResult["basis"] | null>(null);
   const [accuracyM, setAccuracyM] = useState<number | null>(null);
   const [locate, setLocate] = useState<LocateState>({ status: "idle" });
   const [geocoding, setGeocoding] = useState(false);
@@ -126,6 +129,7 @@ export default function OnboardingPage() {
       setAddress(draft!.address);
       setCoords(draft!.coords);
       setPinSource(draft!.pinSource);
+      setPinBasis(draft!.pinBasis ?? null);
       if (draft!.step === 2 && draft!.coords) setStep(2);
     } else if (profile?.displayName || profile?.location?.address) {
       setName(profile.displayName || user.displayName || "");
@@ -148,8 +152,8 @@ export default function OnboardingPage() {
   useEffect(() => {
     if (!restoredRef.current || !user || step > 2) return;
     if (!name.trim() && !joinAddress(address)) return;
-    saveOnboardingDraft(user.uid, { name, address, coords, pinSource, step });
-  }, [user, name, address, coords, pinSource, step]);
+    saveOnboardingDraft(user.uid, { name, address, coords, pinSource, pinBasis, step });
+  }, [user, name, address, coords, pinSource, pinBasis, step]);
 
   // Redirect away only if the person is fully done (onboarded *and*
   // verified) when they first land here, and only check this once. It must
@@ -262,16 +266,18 @@ export default function OnboardingPage() {
       if (!coords) {
         setGeocoding(true);
         try {
-          const query = new URLSearchParams({ street: address.street.trim(), area: address.area.trim(), city: address.city.trim() });
+          // Ask for the city's middle when nothing else is found (§48): the pin is then placed by hand.
+          const query = new URLSearchParams({ street: address.street.trim(), area: address.area.trim(), city: address.city.trim(), ...CITY_FALLBACK_PARAM });
           const res = await fetch(`/api/geocode?${query}`);
           if (res.status === 404) {
             setOnboardingError(`We couldn't find ${address.area.trim()} in ${address.city.trim()}. Check the spelling, or use your current location.`);
             return;
           }
           if (!res.ok) throw new Error(`Geocoding failed: ${res.status}`);
-          const data = (await res.json()) as { lat: number; lng: number; precision: "street" | "area" };
+          const data = (await res.json()) as GeocodeResult;
           setCoords({ lat: data.lat, lng: data.lng });
           setPinSource(data.precision);
+          setPinBasis(data.basis ?? null);
         } catch (err) {
           console.error("Geocoding failed", err);
           setOnboardingError("We couldn't look up your address just now. Try again, or use your current location.");
@@ -526,6 +532,7 @@ export default function OnboardingPage() {
           address={address}
           coords={coords}
           pinSource={pinSource}
+          basis={pinSource === "area" ? (pinBasis ?? undefined) : undefined}
           accuracyM={accuracyM}
           preview={preview}
           previewing={previewing}

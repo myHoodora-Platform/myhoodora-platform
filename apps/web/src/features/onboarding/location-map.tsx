@@ -11,6 +11,8 @@ interface LocationMapProps {
   lng: number;
   /** Lets the neighbour put their home right: clicking the map moves the pin there, and the pin can be dragged. */
   onPick?: (point: Point) => void;
+  /** How close the map starts (16, street level, unless the pin is only in a city's middle). */
+  zoom?: number;
 }
 
 // OpenFreeMap is a donation-funded, free-forever vector tile service built
@@ -22,7 +24,7 @@ const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 /** ~0.1 m: as precise as any phone's GPS. */
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
-export function LocationMap({ lat, lng, onPick }: LocationMapProps) {
+export function LocationMap({ lat, lng, onPick, zoom = 16 }: LocationMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Map | null>(null);
   const markerRef = useRef<Marker | null>(null);
@@ -38,7 +40,7 @@ export function LocationMap({ lat, lng, onPick }: LocationMapProps) {
       container: containerRef.current,
       style: STYLE_URL,
       center: [lng, lat],
-      zoom: 16,
+      zoom,
       // Compact attribution (a small "i" toggle) instead of the full open text
       // bar — required credit stays, but on this short 192px-tall container it
       // no longer spans the full width and collides with the "GPS Connected"

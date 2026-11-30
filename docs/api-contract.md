@@ -1760,3 +1760,14 @@ Step 1 of the onboarding verification brief: record outcomes and their source, s
 - The shared type is `VerificationSource` (`packages/api-contract/src/types.ts`). The web sends the onboarding page's pin source; the app sends its point's source.
 - The web server's `GET /api/geocode` (web and app) logs one line per lookup: `{ "event": "geocode_outcome", "outcome", "city", "area" }`, where `outcome` is `street`, `area`, `not_found`, `timeout` or `error`. The street and house number are never logged. Refused or incomplete requests look nothing up and log nothing.
 - **Order:** the API deploys before the clients. Its `ValidationPipe` refuses unknown fields, so a client sending `source` to an older API gets `400`.
+
+## 48. City-middle fallback in the address lookup (2026-11-30)
+
+Step 4 of the onboarding verification brief. Web server only (`GET /api/geocode`); the API is unchanged.
+
+- **When:** onboarding asks for it with `fallback=city` (`CITY_FALLBACK_PARAM` in `packages/api-contract/src/lookups.ts`), the server's `GEOCODE_CITY_FALLBACK` is exactly `on`, the typed city is in the live coverage list (`GET /neighborhoods/coverage`, cached for an hour, compared ignoring case), and neither the street nor the area is found.
+- **Then:** instead of `404`, the middle of the city (looked up as "{city}, {state} State", or the city alone when its state isn't known, with the city spelled as the coverage list spells it), as `{ lat, lng, precision: "area", basis: "city" }`. `precision` stays `"area"`: every client, installed builds included, requires that pin to be moved onto the home before joining.
+- **`basis`** is a new optional field on every result: `"street"`, `"area"` or `"city"`. Clients use it only for the map's starting zoom (about 12 for `"city"`) and the wording: "We couldn't find {area}. We've started the map in {city}. Move the pin onto your home." Builds that predate it ignore it.
+- **Not asked for**, as for an alert's place (whose "area" is the Hood's name), or flag off, or city not live: unchanged, `404`.
+- The `geocode_outcome` log line (§47) has `outcome: "city"` for these.
+- **Rollout:** turn the flag on only after the mobile update with the home-pin map (Step 3) is live. **Rollback:** set `GEOCODE_CITY_FALLBACK` to anything but `on` and redeploy the web; both platforms go back to `404`, with no app release.

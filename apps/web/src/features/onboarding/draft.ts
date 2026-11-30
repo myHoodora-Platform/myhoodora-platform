@@ -1,3 +1,4 @@
+import type { GeocodeResult } from "@myhoodora/api-contract/lookups";
 import { splitAddress, type AddressParts, type PinSource } from "./address";
 
 const DRAFT_KEY_PREFIX = "myhoodora:onboarding-draft:";
@@ -10,6 +11,8 @@ export interface OnboardingDraft {
   coords: { lat: number; lng: number } | null;
   /** Where `coords` came from. */
   pinSource: PinSource | null;
+  /** For an "area" pin: the area's middle, or the city's when the area wasn't found (contract §48). */
+  pinBasis?: GeocodeResult["basis"] | null;
   /** Last step reached (1 or 2), so a refresh resumes where they were. */
   step?: number;
 }

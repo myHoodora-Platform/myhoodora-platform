@@ -319,7 +319,9 @@ export function ConfirmStep({ o }: { o: Onboarding }) {
             </Text>
           }
         >
-          {`We couldn't find ${o.address.street.trim() || "your street"} in ${o.address.area.trim() || "your area"}, so we can't tell which neighbourhood your home is in. Place your home on the map, use your current location (best at home), or edit the street name.`}
+          {o.point?.basis === "city"
+            ? `We couldn't find ${o.address.area.trim() || "your area"}. We've started the map in ${o.address.city.trim() || "your city"}. Move the pin onto your home.`
+            : `We couldn't find ${o.address.street.trim() || "your street"} in ${o.address.area.trim() || "your area"}, so we can't tell which neighbourhood your home is in. Place your home on the map, use your current location (best at home), or edit the street name.`}
         </InlineAlert>
       ) : (
         <>

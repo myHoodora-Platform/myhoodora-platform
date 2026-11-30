@@ -10,6 +10,7 @@ import { CITY_NOT_LISTED, areaPreview, cityNames, listedCity } from "@/lib/cover
 import { useCoverage } from "@/lib/api/use-coverage";
 import { formatDistance } from "@/lib/format";
 import type { LocationPreview, NearbyHood } from "@/lib/api/types";
+import type { GeocodeResult } from "@myhoodora/api-contract/lookups";
 import { joinAddress, type AddressParts, type PinSource } from "./address";
 import { LocationMap } from "./location-map";
 import { PrivacyNote } from "./onboarding-shell";
@@ -229,6 +230,8 @@ interface ConfirmStepProps {
   address: AddressParts;
   coords: { lat: number; lng: number } | null;
   pinSource: PinSource | null;
+  /** Where an "area" pin came from (§48): the area's middle, or the city's when the area wasn't found either. */
+  basis?: GeocodeResult["basis"];
   accuracyM: number | null;
   preview: LocationPreview | null;
   previewing: boolean;
@@ -240,6 +243,9 @@ interface ConfirmStepProps {
   onBack: () => void;
   onConfirm: () => void;
 }
+
+/** A city's middle (§48) starts the map wider, so the neighbour can find their part of town. */
+const CITY_MIDDLE_ZOOM = 12;
 
 /** GPS this far off may be on a neighbour's roof, or the next street: worth saying so. */
 const LOOSE_GPS_M = 100;
@@ -297,7 +303,7 @@ function HoodVerdict({ preview, previewing, previewError, onRetry }: { preview: 
   );
 }
 
-export function ConfirmStep({ address, coords, pinSource, accuracyM, preview, previewing, previewError, error, onPick, onRetryPreview, onBack, onConfirm }: ConfirmStepProps) {
+export function ConfirmStep({ address, coords, pinSource, basis, accuracyM, preview, previewing, previewError, error, onPick, onRetryPreview, onBack, onConfirm }: ConfirmStepProps) {
   const needsPin = pinSource === "area";
   const settled = !previewing && !previewError && preview !== null;
   const hood = settled ? preview.hood : null;
@@ -311,10 +317,16 @@ export function ConfirmStep({ address, coords, pinSource, accuracyM, preview, pr
       {needsPin && (
         <div role="status" className="flex items-start gap-3 rounded-xl bg-warning-soft p-4 text-sm">
           <MapPin className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
-          <p>
-            We couldn&apos;t find {address.street.trim() || "your street"} in {address.area.trim() || "your area"}, so the pin is in the middle of the area. Drag it,
-            or tap the map, to put it on your home.
-          </p>
+          {basis === "city" ? (
+            <p>
+              We couldn&apos;t find {address.area.trim() || "your area"}. We&apos;ve started the map in {address.city.trim() || "your city"}. Move the pin onto your home.
+            </p>
+          ) : (
+            <p>
+              We couldn&apos;t find {address.street.trim() || "your street"} in {address.area.trim() || "your area"}, so the pin is in the middle of the area. Drag it,
+              or tap the map, to put it on your home.
+            </p>
+          )}
         </div>
       )}
       {pinSource === "gps" && accuracyM !== null && accuracyM > LOOSE_GPS_M && (
@@ -324,7 +336,7 @@ export function ConfirmStep({ address, coords, pinSource, accuracyM, preview, pr
         </div>
       )}
       <div className="overflow-hidden rounded-2xl border border-border bg-card">
-        <div className="relative h-64 w-full bg-muted sm:h-72">{coords && <LocationMap lat={coords.lat} lng={coords.lng} onPick={onPick} />}</div>
+        <div className="relative h-64 w-full bg-muted sm:h-72">{coords && <LocationMap lat={coords.lat} lng={coords.lng} onPick={onPick} zoom={needsPin && basis === "city" ? CITY_MIDDLE_ZOOM : undefined} />}</div>
         <div className="flex items-start gap-3 border-b border-border p-4">
           <MapPin className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
           <div className="min-w-0 flex-1">

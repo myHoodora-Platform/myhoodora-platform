@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { AddressParts } from "@myhoodora/api-contract/lookups";
+import type { AddressParts, GeocodeResult } from "@myhoodora/api-contract/lookups";
 import { secureStorage } from "@/core/firebase/secure-storage";
 
 /**
@@ -20,6 +20,8 @@ export interface OnboardingDraft {
   address: AddressParts;
   coords: { lat: number; lng: number } | null;
   source: CoordsSource | null;
+  /** For an "area" point: the area's middle, or the city's when the area wasn't found (contract §48). */
+  basis?: GeocodeResult["basis"];
   /** How far off the phone said it might be, in metres (GPS only). */
   accuracyM: number | null;
   /** The step reached, so returning resumes there. */

@@ -1,5 +1,5 @@
 import { distanceMeters } from "@/lib/geo";
-import type { AddressParts, GeocodeResult, GeocodingProvider, ReverseGeocodeResult } from "../types";
+import type { AddressParts, GeocodeOptions, GeocodeResult, GeocodingProvider, ReverseGeocodeResult } from "../types";
 
 // https://geocode.maps.co — free tier, Nominatim-compatible search API.
 // Requires a free API key (sign up at https://geocode.maps.co) set as
@@ -25,13 +25,20 @@ export class MapsCoGeocodingProvider implements GeocodingProvider {
    * alone, nor a street from elsewhere: when the street can't be placed, the middle of the area, marked
    * so the neighbour places their home on the map.
    */
-  async geocode(address: AddressParts): Promise<GeocodeResult | null> {
+  async geocode(address: AddressParts, options: GeocodeOptions = {}): Promise<GeocodeResult | null> {
     const { area, city } = address;
     const street = streetOnly(address);
     const road = withoutHouseNumber(street);
     const full = await this.search(`${street}, ${area}, ${city}`);
     const areaPoint = (await this.search(`${area}, ${city}`, 1))[0];
-    if (!areaPoint) return full[0] ? { ...full[0], precision: "street" } : null;
+    if (!areaPoint) {
+      if (full[0]) return { ...full[0], precision: "street", basis: "street" };
+      // Neither found. In a city we're live in, start the pin in its middle: still only an "area" point,
+      // so every client (installed builds too) asks for it to be moved onto the home.
+      if (!options.cityFallback) return null;
+      const middle = await this.locatePlace(cityQuery(options.cityFallback.city, options.cityFallback.state));
+      return middle ? { ...middle, precision: "area", basis: "city" } : null;
+    }
 
     const queries = [...new Set([`${road}, ${area}, ${city}`, `${road}, ${city}`])].filter((q) => q !== `${street}, ${area}, ${city}`);
     let match = nearest(full, areaPoint);
@@ -39,7 +46,7 @@ export class MapsCoGeocodingProvider implements GeocodingProvider {
       if (match) break;
       match = nearest(await this.search(query), areaPoint);
     }
-    return match ? { ...match, precision: "street" } : { ...areaPoint, precision: "area" };
+    return match ? { ...match, precision: "street", basis: "street" } : { ...areaPoint, precision: "area", basis: "area" };
   }
 
   async reverseGeocode(lat: number, lng: number): Promise<ReverseGeocodeResult | null> {
@@ -107,6 +114,13 @@ export function streetOnly({ street, area, city }: AddressParts): string {
   let kept = parts.length;
   while (kept > 1 && tails.has(key(parts[kept - 1]!))) kept--;
   return kept === parts.length ? street : parts.slice(0, kept).join(", ");
+}
+
+/** "Ikeja, Lagos State", or just the city when the state isn't known. A state named "… State" or "… Territory" stays as it is. */
+export function cityQuery(city: string, state: string | null): string {
+  const s = state?.trim();
+  if (!s) return city.trim();
+  return `${city.trim()}, ${/\b(state|territory)$/i.test(s) ? s : `${s} State`}`;
 }
 
 /** "12 Admiralty Way" → "Admiralty Way": house numbers are rarely in the map data, and can make a street unfindable. */
