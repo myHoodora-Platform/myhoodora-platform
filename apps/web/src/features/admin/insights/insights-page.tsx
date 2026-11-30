@@ -7,33 +7,15 @@ import { Panel } from "@/components/admin/detail";
 import { REASON_LABEL } from "@/components/admin/format";
 import { getInsights } from "@/lib/api/admin/platform";
 import { useAdminQuery } from "../use-admin-query";
-
-function Bars({ rows, unit }: { rows: { label: string; value: number }[]; unit?: string }) {
-  const max = Math.max(1, ...rows.map((r) => r.value));
-  return (
-    <ul className="space-y-2.5">
-      {rows.map((r) => (
-        <li key={r.label} className="grid grid-cols-[minmax(0,140px)_1fr_auto] items-center gap-3 text-sm">
-          <span className="truncate">{r.label}</span>
-          <span className="h-2.5 overflow-hidden rounded-full bg-muted">
-            <span className="block h-full rounded-full bg-primary" style={{ width: `${(r.value / max) * 100}%` }} />
-          </span>
-          <span className="tabular-nums text-muted-foreground">
-            {r.value.toLocaleString()}
-            {unit}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
+import { Bars } from "./bars";
+import { NeighbourSpread } from "./neighbour-spread";
 
 export function InsightsPage() {
   const insights = useAdminQuery(getInsights, "insights");
 
   return (
     <div className="space-y-6">
-      <AdminPageHeader title="Insights" description="How myHoodora is growing and how well we're keeping it safe. Last 30 days." />
+      <AdminPageHeader title="Insights" description="How myHoodora is growing and how well we're keeping it safe over the last 30 days, and where our neighbours are right now." />
       {insights.error && !insights.data ? (
         <AdminProblem error={insights.error} onRetry={insights.refetch} />
       ) : !insights.data ? (
@@ -100,6 +82,7 @@ export function InsightsPage() {
           );
         })()
       )}
+      <NeighbourSpread />
     </div>
   );
 }

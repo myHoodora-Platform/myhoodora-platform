@@ -1,4 +1,5 @@
 import type { User } from "firebase/auth";
+import { ApiError } from "../client";
 import { isLive } from "../config";
 import { actorOf, adminGet, adminSend, forbidden, mock, notFound } from "./http";
 import {
@@ -17,7 +18,7 @@ import {
   signupSources,
 } from "./mock-db";
 import { listAlerts } from "./content";
-import type { AdminNeighbour, AdminOverview, AdminRole, Insights, PlatformSettings, SignupEntry } from "./types";
+import type { AdminNeighbour, AdminOverview, AdminRole, HoodSpread, Insights, PlatformSettings, SignupEntry } from "./types";
 
 const DAY = 86_400_000;
 const within = (iso: string, fromDaysAgo: number, toDaysAgo: number) => {
@@ -65,6 +66,12 @@ export async function getOverview(user: User): Promise<AdminOverview> {
 }
 
 /** live: GET /admin/insights */
+/** Where neighbours are now, by Hood, city and state (contract §50). Live only. */
+export async function getHoodSpread(user: User): Promise<HoodSpread> {
+  if (!isLive("admin.insights")) throw new ApiError("The neighbour spread needs the live API. Turn off preview mode to see it.", 503, "server");
+  return adminGet(user, "/insights/spread");
+}
+
 export async function getInsights(user: User): Promise<Insights> {
   if (isLive("admin.insights")) return adminGet(user, "/insights");
   return mock(() => {

@@ -476,3 +476,45 @@ export interface AdminAppeal {
   outcome?: { reason: string; by: string; at: string };
   createdAt: string;
 }
+
+/** What the address lookup found (contract §49): `GET /admin/lookup-outcomes`. */
+export type LookupOutcome = "street" | "area" | "city" | "not_found" | "timeout" | "error";
+
+export interface LookupOutcomeReport {
+  days: number;
+  /** The first Lagos day counted. */
+  since: string;
+  totals: Record<LookupOutcome, number>;
+  /** Neither the street nor the area found, most first (top 50). `hood`: a Hood has exactly this name. */
+  notFound: { city: string; area: string; n: number; hood: { id: string; name: string; city: string } | null }[];
+  /** Of the not-found lookups, how many were for a Hood's name. */
+  notFoundHoodNames: number;
+  /** The area was found but not the street, most first (top 20). */
+  streetMissed: { city: string; area: string; n: number }[];
+}
+
+/** One state's or city's open Hoods and neighbours (contract §50). */
+export interface PlaceSpread {
+  hoods: number;
+  withNeighbours: number;
+  neighbours: number;
+}
+
+/** `GET /admin/insights/spread`: where neighbours are now (contract §50). */
+export interface HoodSpread {
+  hoods: { open: number; withNeighbours: number; empty: number; activated: number };
+  /** Neighbours a Hood needs to count as activated (the activation dashboard's bar). */
+  activatedAt: number;
+  neighbours: { verified: number; inClosedHoods: number; withoutHood: number };
+  /** Everyone signed up and not closed, by where they are with verification. */
+  people: { total: number; verified: number; pendingReview: number; failed: number; neverTried: number; rejected: number };
+  /** Join requests staff haven't answered, by the Hood asked for (top 20). */
+  joinRequests: { total: number; byHood: { id: string; name: string; city: string; requests: number }[] };
+  concentration: { top5Share: number; medianPerHood: number };
+  buckets: { label: string; hoods: number }[];
+  byState: (PlaceSpread & { state: string })[];
+  byCity: (PlaceSpread & { city: string; state: string })[];
+  topHoods: { id: string; name: string; city: string; neighbours: number }[];
+  emptyHoods: { id: string; name: string; city: string; state: string }[];
+}
+

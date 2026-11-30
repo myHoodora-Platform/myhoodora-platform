@@ -19,6 +19,7 @@ In production the API refuses to start if a **Required** variable is missing (`v
 | `APP_URL` | **Required** | The web app's public URL, for links in emails |
 | `RESEND_API_KEY` | **Required** | Sending-only Resend key. Empty outside production = emails are logged, not sent |
 | `RESEND_WEBHOOK_SECRET` | **Required** | `whsec_…` signing secret of the Resend webhook |
+| `LOOKUP_OUTCOMES_KEY` | optional | Shared with the web server (same value there). Lets it report address lookup outcomes for Admin → Verification → Address lookups (contract §49). Unset: nothing is counted. A long random string, e.g. `openssl rand -hex 32` |
 | `MAIL_FROM` | **Required** | Sender, e.g. `myHoodora <hello@mail.myhoodora.com>` |
 | `MAIL_REPLY_TO` | no | Reply-To address |
 | `CLOUDINARY_URL` | needed for uploads | `cloudinary://<key>:<secret>@<cloud>`. Without it `POST /media` answers 503. Its shape is checked at startup and it is never logged |
@@ -69,6 +70,7 @@ Removed: `JWT_SECRET`, `JWT_EXPIRES_IN`. The API never issued its own tokens; no
 | `NEXT_PUBLIC_USE_MOCKS` | no (default off) | `true` runs on in-browser sample data. Never in production |
 | `GEOCODE_MAPS_CO_API_KEY` | for address search | Server-side key for onboarding's address lookup (`/api/geocode`) and admins' city lookup when creating a Hood in a new city (`/api/geocode/place`) |
 | `GEOCODE_CITY_FALLBACK` | no (default off) | `on` (exactly) starts onboarding's pin in the middle of the city, in cities we're live in, when neither the street nor the area is found, instead of "We couldn't find…" (contract §48). Read on each request: change it and redeploy. Turn it on only once the mobile update with the home-pin map (Step 3) is live |
+| `LOOKUP_OUTCOMES_KEY` | optional | The same value as the API's. With it, each `/api/geocode` lookup's outcome, city and area (never the street) is counted by the API for Admin → Verification → Address lookups (contract §49). Unset: only the log line |
 
 `NEXT_PUBLIC_*` values are fixed at **build** time: changing one means rebuilding the web app.
 

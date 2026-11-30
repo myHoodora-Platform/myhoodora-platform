@@ -16,6 +16,7 @@ import type { NeighbourAction, VerificationCase } from "@/lib/api/admin/types";
 import { useAdminSession } from "../session";
 import { useAdminQuery } from "../use-admin-query";
 import { useListParams } from "../use-list-params";
+import { LookupOutcomesPanel } from "./lookup-outcomes-panel";
 import { NeighbourActionDialog } from "./neighbour-action";
 
 const ERROR: Record<string, string> = {
@@ -30,6 +31,34 @@ function km(m: number) {
 
 export function VerificationPage() {
   const { can } = useAdminSession();
+  const { get, set } = useListParams<"status">({ status: "pending_review" });
+  // "Address lookups" (contract §49) needs verification.review, as the queue's actions do.
+  const lookups = get("status") === "lookups" && can("verification.review");
+
+  return (
+    <div className="space-y-5">
+      <AdminPageHeader
+        crumbs={[{ label: "Community" }, { label: "Verification" }]}
+        title="Verification"
+        description="Neighbours whose address check needs a human. Oldest first, so nobody waits too long for access."
+      />
+      <StatusTabs
+        active={get("status") as "pending_review" | "failed" | "lookups"}
+        onChange={(v) => set({ status: v })}
+        tabs={[
+          { value: "pending_review", label: "Asked for review" },
+          { value: "failed", label: "Check failed" },
+          ...(can("verification.review") ? [{ value: "lookups" as const, label: "Address lookups" }] : []),
+        ]}
+      />
+      {lookups ? <LookupOutcomesPanel /> : <VerificationQueue />}
+    </div>
+  );
+}
+
+/** "Asked for review" and "Check failed": the people waiting, and what staff can do for them. */
+function VerificationQueue() {
+  const { can } = useAdminSession();
   const { get, set, page, key } = useListParams<"status">({ status: "pending_review" });
   const cases = useAdminQuery(
     (u) => listVerification(u, { status: get("status") as "pending_review" | "failed", q: get("q") || undefined, page }),
@@ -40,20 +69,7 @@ export function VerificationPage() {
   const [pending, setPending] = useState<{ action: NeighbourAction; c: VerificationCase; hood?: { id: string; name: string } } | null>(null);
 
   return (
-    <div className="space-y-5">
-      <AdminPageHeader
-        crumbs={[{ label: "Community" }, { label: "Verification" }]}
-        title="Verification"
-        description="Neighbours whose address check needs a human. Oldest first, so nobody waits too long for access."
-      />
-      <StatusTabs
-        active={get("status") as "pending_review" | "failed"}
-        onChange={(v) => set({ status: v })}
-        tabs={[
-          { value: "pending_review", label: "Asked for review" },
-          { value: "failed", label: "Check failed" },
-        ]}
-      />
+    <>
       <AdminToolbar count={cases.data ? `${cases.data.total} waiting` : undefined}>
         <SearchBox value={get("q")} onSearch={(q) => set({ q })} placeholder="Search name or address" />
       </AdminToolbar>
@@ -140,6 +156,6 @@ export function VerificationPage() {
         onClose={() => setPending(null)}
         onDone={() => void cases.refetch()}
       />
-    </div>
+    </>
   );
 }

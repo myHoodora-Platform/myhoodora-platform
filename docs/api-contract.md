@@ -1771,3 +1771,22 @@ Step 4 of the onboarding verification brief. Web server only (`GET /api/geocode`
 - **Not asked for**, as for an alert's place (whose "area" is the Hood's name), or flag off, or city not live: unchanged, `404`.
 - The `geocode_outcome` log line (§47) has `outcome: "city"` for these.
 - **Rollout:** turn the flag on only after the mobile update with the home-pin map (Step 3) is live. **Rollback:** set `GEOCODE_CITY_FALLBACK` to anything but `on` and redeploy the web; both platforms go back to `404`, with no app release.
+
+## 49. Address lookup outcomes, counted (2026-11-30)
+
+The `geocode_outcome` log line (§47) only lasts as long as the web host keeps logs (an hour to a day). The same outcomes are now counted by the API, for **Admin → Verification → Address lookups**.
+
+- `POST /internal/lookup-outcomes` `{ outcome, city, area }` (outcome: `street`, `area`, `city`, `not_found`, `timeout` or `error`; city and area up to 100 characters; nothing else is accepted, so never the street). Called only by the web server, after each `/api/geocode` answer has been sent (`after()`), with the header `x-lookup-key`: `LOOKUP_OUTCOMES_KEY`, set to the same value on both hosts. Wrong or missing key: `401`; no key on the API: `503`, nothing counted. `204`. Not rate-limited. Not in the API docs (Swagger).
+- Counted per Lagos day, outcome, city and area, ignoring case and spacing (`lookup_outcome_counts`), each day's counts kept 180 days.
+- `GET /admin/lookup-outcomes?days=30` (1 to 180; `verification.review`) → `{ days, since, totals { street, area, city, not_found, timeout, error }, notFound[≤50] { city, area, n, hood: { id, name, city } | null }, notFoundHoodNames, streetMissed[≤20] { city, area, n } }`. `hood` is set when a Hood (not archived) has exactly the typed area's name, in any city: the share of not-found lookups that are Hood names says whether suggesting Hood names as people type (Step 6 of the onboarding verification brief) is worth building.
+
+## 50. Where neighbours are: spread across Hoods, cities and states (2026-11-30)
+
+For **Admin → Insights → Where our neighbours are**. A snapshot, not a period.
+
+- `GET /admin/insights/spread` (`admin.access`) → `{ hoods { open, withNeighbours, empty, activated }, activatedAt, neighbours { verified, inClosedHoods, withoutHood }, people { total, verified, pendingReview, failed, neverTried, rejected }, joinRequests { total, byHood[≤20] { id, name, city, requests } }, concentration { top5Share, medianPerHood }, buckets[] { label, hoods }, byState[] { state, hoods, withNeighbours, neighbours }, byCity[] { city, state, hoods, withNeighbours, neighbours }, topHoods[≤15] { id, name, city, neighbours }, emptyHoods[≤100] { id, name, city, state } }`.
+- **Hoods** are the open ones (active, and rows from before migration 002 without a status), leaving out the store reviewers' demo Hoods (`reviewDemo`). A missing city or state reads "Not set".
+- **Neighbours** are counted as the activation dashboard counts them (§46): verified, not deactivated or purged; system accounts (the Hood Team's) are never people. `activated` uses its bar (`activatedAt`, 5 neighbours). `inClosedHoods`: verified into a Hood that is paused or archived now; `withoutHood`: verified with no Hood at all (staff accounts, for example).
+- **`people`** is everyone signed up and not closed (system accounts left out), split by verification: `verified`, `pendingReview` (asked for review or to join a Hood), `failed` (unverified, with at least one attempt), `neverTried` (unverified, no attempt) and `rejected`. They add up to `total`.
+- **`joinRequests`**: `pending_review` people with a `requestedHood`, grouped by it, most first.
+- `buckets` sorts open Hoods by neighbour count: None, 1, 2 to 4, 5 to 9, 10 to 24, 25 or more. `top5Share`: the 5 biggest Hoods' share of the neighbours in open Hoods (0 to 1); `medianPerHood` over open Hoods, empty ones included. `byState` and `byCity`: most neighbours first.

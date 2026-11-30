@@ -22,6 +22,9 @@ vi.mock("firebase-admin/auth", () => ({
     },
   }),
 }));
+// `after` (work done once the answer has gone) is collected here and run by the test.
+const afterWork = vi.hoisted(() => [] as (() => unknown)[]);
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: (fn: () => unknown) => void afterWork.push(fn) }));
 // These tests cover the real path; vitest otherwise runs in mock mode, where there is no server session.
 vi.mock("@/lib/api/config", () => ({ API_BASE_URL: "http://api.test/api", USE_MOCKS: false }));
 
@@ -261,3 +264,51 @@ describe("GET /api/geocode city-middle fallback", () => {
     expect(vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u)).some((u) => u.includes("/neighborhoods/coverage"))).toBe(false);
   });
 });
+
+// §49: each outcome is also counted by the API, for the Verification page (the host keeps logs briefly).
+describe("GET /api/geocode reports its outcome to the API", () => {
+  const lookUp = (as = "sc:ada", query = "street=12%20Admiralty%20Way&area=Lekki%20Phase%201&city=Lagos") => geocode(get(`/api/geocode?${query}`, { as }));
+  const reported = () =>
+    vi
+      .mocked(globalThis.fetch)
+      .mock.calls.filter(([u]) => String(u).includes("/internal/lookup-outcomes"))
+      .map(([u, init]) => ({ url: String(u), key: (init?.headers as Record<string, string>)["x-lookup-key"], body: JSON.parse(String(init?.body)) }));
+
+  beforeEach(() => {
+    afterWork.length = 0;
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    delete process.env.LOOKUP_OUTCOMES_KEY;
+  });
+
+  it("with the key set: after answering, sends the outcome, city and area (never the street) with the key", async () => {
+    process.env.LOOKUP_OUTCOMES_KEY = "shared-key";
+    expect((await lookUp()).status).toBe(200);
+    expect(reported()).toEqual([]); // not before the answer
+    await Promise.all(afterWork.map((w) => w()));
+    expect(reported()).toEqual([{ url: "http://api.test/api/internal/lookup-outcomes", key: "shared-key", body: { outcome: "street", city: "Lagos", area: "Lekki Phase 1" } }]);
+    expect(JSON.stringify(reported())).not.toMatch(/Admiralty/);
+  });
+
+  it("a failed report never fails the lookup", async () => {
+    process.env.LOOKUP_OUTCOMES_KEY = "shared-key";
+    const answer = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => (String(input).includes("/internal/") ? Promise.reject(new Error("API down")) : answer(input, init)));
+    expect((await lookUp()).status).toBe(200);
+    await expect(Promise.all(afterWork.map((w) => w()))).resolves.toBeDefined();
+  });
+
+  it("without the key: logs only, sends nothing", async () => {
+    expect((await lookUp()).status).toBe(200);
+    expect(afterWork).toEqual([]);
+  });
+
+  it("a refused or incomplete request looked nothing up, so it reports nothing", async () => {
+    process.env.LOOKUP_OUTCOMES_KEY = "shared-key";
+    expect((await geocode(get("/api/geocode?street=12%20Admiralty%20Way&area=Lekki%20Phase%201&city=Lagos"))).status).toBe(401);
+    expect((await lookUp("sc:ada", "street=Admiralty%20Way&city=Lagos")).status).toBe(400);
+    expect(afterWork).toEqual([]);
+  });
+});
+

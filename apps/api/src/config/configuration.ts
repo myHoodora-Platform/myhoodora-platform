@@ -81,6 +81,12 @@ export default () => ({
     replyTo: process.env.MAIL_REPLY_TO || undefined,
   },
 
+  /** Address lookup outcomes from the web server (contract §49). */
+  lookups: {
+    /** Shared with the web server (its LOOKUP_OUTCOMES_KEY). Empty: nothing is counted. Server-side only. */
+    outcomesKey: process.env.LOOKUP_OUTCOMES_KEY?.trim() || undefined,
+  },
+
   /** Push to the mobile app (docs/api-contract.md §30). */
   push: {
     /** expo (default): Expo's push service. log: record only (tests, local runs without phones). */

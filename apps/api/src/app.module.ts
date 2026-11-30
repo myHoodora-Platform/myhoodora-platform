@@ -44,6 +44,8 @@ import { InvitesModule } from "./invites/invites.module";
 import { SeasonsModule } from "./seasons/seasons.module";
 import { EngagementModule } from "./engagement/engagement.module";
 import { FunnelModule } from "./funnel/funnel.module";
+import { LookupOutcomesModule } from "./lookups/lookup-outcomes.module";
+import { HoodSpreadModule } from "./insights/hood-spread.module";
 import { ModConsoleModule } from "./mod-console/mod-console.module";
 import { DashboardsModule } from "./dashboards/dashboards.module";
 import { SearchModule } from "./search/search.module";
@@ -90,6 +92,8 @@ import { UsersModule } from "./users/users.module";
     SeasonsModule,
     EngagementModule,
     FunnelModule,
+    LookupOutcomesModule,
+    HoodSpreadModule,
     ModConsoleModule,
     DashboardsModule,
     SearchModule,
