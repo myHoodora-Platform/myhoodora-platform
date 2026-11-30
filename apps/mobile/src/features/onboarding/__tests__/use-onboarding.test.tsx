@@ -139,6 +139,28 @@ describe("useOnboarding", () => {
     expect(hook.result.current.point).toEqual({ value: PLACED, source: "pin", accuracyM: null });
   });
 
+  it("asks for a city's middle when nothing else is found, and keeps where an area point came from (§48)", async () => {
+    mockLocation.geocode.mockResolvedValue({ lat: 6.5244, lng: 3.3792, precision: "area", basis: "city" });
+    const hook = await started();
+    await act(async () => {
+      hook.result.current.editName("Ada Okafor");
+      hook.result.current.editAddress({ street: "12 Allen Avenue", area: "Nowhere Estate", city: "Lagos" });
+    });
+    await act(() => hook.result.current.toConfirm());
+    expect(mockLocation.geocode).toHaveBeenCalledWith(user, { street: "12 Allen Avenue", area: "Nowhere Estate", city: "Lagos" }, { cityFallback: true });
+    expect(hook.result.current.point).toEqual({ value: { lat: 6.5244, lng: 3.3792 }, source: "area", accuracyM: null, basis: "city" });
+    // Still only an area point: no Hood until it's placed on the home.
+    expect(mockApi.previewLocation).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockStore.saveDraft).toHaveBeenLastCalledWith("u1", expect.objectContaining({ source: "area", basis: "city" })));
+  });
+
+  it("resumes a city-middle point from the draft with its basis", async () => {
+    mockStore.readDraft.mockResolvedValue({ name: "Ada", address: { street: "12 Allen Avenue", area: "Nowhere Estate", city: "Lagos" }, coords: { lat: 6.5244, lng: 3.3792 }, source: "area", basis: "city", accuracyM: null, step: "confirm" });
+    const hook = await renderHook(() => useOnboarding());
+    await waitFor(() => expect(hook.result.current.step).toBe("confirm"));
+    expect(hook.result.current.point?.basis).toBe("city");
+  });
+
   it("only the area found: no Hood is asked for, and joining is not offered", async () => {
     const hook = await typedAndConfirming("area");
     expect(mockApi.previewLocation).not.toHaveBeenCalled();

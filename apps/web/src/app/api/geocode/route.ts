@@ -1,12 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { guardLookup } from "@/lib/auth/lookup-guard";
-import { geocodingProvider, type AddressParts } from "@/lib/geocoding";
+import { CITY_FALLBACK_PARAM } from "@myhoodora/api-contract/lookups";
+import { getCoverage } from "@/lib/api/coverage";
+import { geocodingProvider, type AddressParts, type GeocodeOptions } from "@/lib/geocoding";
 
 /** Per part. The API keeps the whole address to 200 characters. */
 const PART_MAX = 100;
 
-/** What the geocoder made of an address (contract §47): the street, only the area, nothing, or a failure. */
-type GeocodeOutcome = "street" | "area" | "not_found" | "timeout" | "error";
+/**
+ * What the geocoder made of an address (contract §47): the street, only the area, only the city's middle
+ * (§48), nothing, or a failure.
+ */
+type GeocodeOutcome = "street" | "area" | "city" | "not_found" | "timeout" | "error";
+
+/** The city-middle fallback (§48): off unless the server's GEOCODE_CITY_FALLBACK is exactly "on". */
+const cityFallbackOn = () => process.env.GEOCODE_CITY_FALLBACK === "on";
+
+/**
+ * When onboarding asks for it (`fallback=city`) and the flag is on: the typed city as the live list spells
+ * it, if we're live there, with its state for the lookup. Not live there, or not asked: no fallback, and not-found stays 404.
+ */
+async function cityFallback(params: URLSearchParams, city: string): Promise<GeocodeOptions["cityFallback"]> {
+  if (!cityFallbackOn() || params.get("fallback") !== CITY_FALLBACK_PARAM.fallback) return undefined;
+  const key = city.trim().toLowerCase();
+  const live = (await getCoverage(3600)).cities.find((c) => c.city.trim().toLowerCase() === key);
+  return live ? { city: live.city, state: live.state } : undefined;
+}
 
 /**
  * One structured line per lookup, so we can see where addresses aren't found. City and area only: the
@@ -19,7 +38,9 @@ function logOutcome(outcome: GeocodeOutcome, { city, area }: Pick<AddressParts, 
 /**
  * Signed-in visitors only (onboarding): each call can cost several requests of the geocoder's quota.
  * `?street&area&city`, all required: without the area, a street is too easily matched to one of the
- * same name elsewhere. `{ lat, lng, precision }`; precision "area" means the street wasn't found there.
+ * same name elsewhere. `{ lat, lng, precision, basis }`; precision "area" means the street wasn't found
+ * there. With `fallback=city` (onboarding) and the flag on, an address whose street and area are both
+ * unknown, in a city we're live in, gets the city's middle (`basis: "city"`) instead of 404.
  */
 export async function GET(request: NextRequest) {
   const refused = await guardLookup(request, "geocode");
@@ -35,12 +56,12 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const result = await geocodingProvider.geocode(parts);
+    const result = await geocodingProvider.geocode(parts, { cityFallback: await cityFallback(params, parts.city) });
     if (!result) {
       logOutcome("not_found", parts);
       return NextResponse.json({ error: "Address not found" }, { status: 404 });
     }
-    logOutcome(result.precision, parts);
+    logOutcome(result.basis === "city" ? "city" : result.precision, parts);
     return NextResponse.json(result);
   } catch (err) {
     if (err instanceof DOMException && err.name === "TimeoutError") {

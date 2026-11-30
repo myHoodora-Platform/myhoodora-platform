@@ -68,6 +68,7 @@ Removed: `JWT_SECRET`, `JWT_EXPIRES_IN`. The API never issued its own tokens; no
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | optional | OAuth web client ID of the Firebase Google provider. Enables the One Tap prompt. Public |
 | `NEXT_PUBLIC_USE_MOCKS` | no (default off) | `true` runs on in-browser sample data. Never in production |
 | `GEOCODE_MAPS_CO_API_KEY` | for address search | Server-side key for onboarding's address lookup (`/api/geocode`) and admins' city lookup when creating a Hood in a new city (`/api/geocode/place`) |
+| `GEOCODE_CITY_FALLBACK` | no (default off) | `on` (exactly) starts onboarding's pin in the middle of the city, in cities we're live in, when neither the street nor the area is found, instead of "We couldn't find…" (contract §48). Read on each request: change it and redeploy. Turn it on only once the mobile update with the home-pin map (Step 3) is live |
 
 `NEXT_PUBLIC_*` values are fixed at **build** time: changing one means rebuilding the web app.
 

@@ -1,5 +1,5 @@
 import type { User } from "@firebase/auth";
-import type { AddressParts, GeocodeResult, ReverseGeocodeResult } from "@myhoodora/api-contract/lookups";
+import { CITY_FALLBACK_PARAM, type AddressParts, type GeocodeResult, type ReverseGeocodeResult } from "@myhoodora/api-contract/lookups";
 import * as Location from "expo-location";
 import { webFetch } from "@/core/api/client";
 
@@ -63,8 +63,9 @@ export const POSITION_PROBLEM: Record<PositionProblem, string> = {
  * The web server's geocoder (apps/web/src/app/api/geocode), which the mobile app calls with its ID
  * token. 404 means not found; the caller shows that, not an error.
  */
-export function geocode(user: User, address: AddressParts): Promise<GeocodeResult> {
-  const query = new URLSearchParams({ street: address.street.trim(), area: address.area.trim(), city: address.city.trim() });
+export function geocode(user: User, address: AddressParts, options: { cityFallback?: boolean } = {}): Promise<GeocodeResult> {
+  // Onboarding asks for a city's middle when nothing else is found (contract §48); an alert's place doesn't.
+  const query = new URLSearchParams({ street: address.street.trim(), area: address.area.trim(), city: address.city.trim(), ...(options.cityFallback && CITY_FALLBACK_PARAM) });
   return webFetch<GeocodeResult>(user, `/api/geocode?${query}`);
 }
 

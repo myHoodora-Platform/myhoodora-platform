@@ -38,6 +38,14 @@ describe("onboarding drafts", () => {
     expect(readOnboardingDraft("alice")).toEqual(draft);
   });
 
+  it("keeps where an area pin came from (§48), and older drafts without it still load", () => {
+    const cityMiddle = { ...draft, coords: { lat: 6.5244, lng: 3.3792 }, pinSource: "area" as const, pinBasis: "city" as const, step: 2 };
+    saveOnboardingDraft("alice", cityMiddle);
+    expect(readOnboardingDraft("alice")?.pinBasis).toBe("city");
+    saveOnboardingDraft("bola", draft);
+    expect(readOnboardingDraft("bola")?.pinBasis).toBeUndefined();
+  });
+
   // Regression: drafts were stored under one shared key, so the next person
   // to sign in on the device saw the previous user's name and home address.
   it("never shows one account's draft to another", () => {

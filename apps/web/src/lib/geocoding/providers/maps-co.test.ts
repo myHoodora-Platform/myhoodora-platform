@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MapsCoGeocodingProvider, partsOf, streetOnly, withoutHouseNumber } from "./maps-co";
+import { cityQuery, MapsCoGeocodingProvider, partsOf, streetOnly, withoutHouseNumber } from "./maps-co";
 
 // Ikeja's middle, an Allen Avenue in Ikeja (900 m away), and an Allen Avenue across Lagos (about 25 km).
 const IKEJA = { lat: "6.6018", lon: "3.3515" };
@@ -27,12 +27,12 @@ describe("geocode", () => {
   it("takes the street in the area given, not one of the same name elsewhere", async () => {
     // The full address finds nothing (Nominatim's strict chain); the street alone finds both Allen Avenues.
     geocoder({ "Ikeja, Lagos": [IKEJA], "Allen Avenue, Lagos": [ALLEN_ELSEWHERE, ALLEN_IKEJA] });
-    expect(await geocode("Allen Avenue")).toEqual({ lat: 6.601, lng: 3.3597, precision: "street" });
+    expect(await geocode("Allen Avenue")).toEqual({ lat: 6.601, lng: 3.3597, precision: "street", basis: "street" });
   });
 
   it("when the street is only found elsewhere, gives the middle of the area and says so", async () => {
     geocoder({ "Ikeja, Lagos": [IKEJA], "Allen Avenue, Lagos": [ALLEN_ELSEWHERE] });
-    expect(await geocode("Allen Avenue")).toEqual({ lat: 6.6018, lng: 3.3515, precision: "area" });
+    expect(await geocode("Allen Avenue")).toEqual({ lat: 6.6018, lng: 3.3515, precision: "area", basis: "area" });
   });
 
   it("drops a house number the map data doesn't have", async () => {
@@ -49,7 +49,7 @@ describe("geocode", () => {
 
   it("the whole address typed into the street field: looks up the street once, in the area given", async () => {
     const queries = geocoder({ "Ikeja, Lagos": [IKEJA], "Allen Avenue, Ikeja, Lagos": [ALLEN_IKEJA] });
-    expect(await geocode("12 Allen Avenue, Ikeja, Lagos")).toEqual({ lat: 6.601, lng: 3.3597, precision: "street" });
+    expect(await geocode("12 Allen Avenue, Ikeja, Lagos")).toEqual({ lat: 6.601, lng: 3.3597, precision: "street", basis: "street" });
     // Without the guard the first query was "12 Allen Avenue, Ikeja, Lagos, Ikeja, Lagos", which finds nothing.
     expect(queries()).toEqual(["12 Allen Avenue, Ikeja, Lagos", "Ikeja, Lagos", "Allen Avenue, Ikeja, Lagos"]);
   });
@@ -58,6 +58,50 @@ describe("geocode", () => {
     geocoder({ "Allen Avenue, Lagos": [ALLEN_IKEJA] });
     expect(await geocode("Allen Avenue", "Nowhere Estate")).toBeNull();
   });
+});
+
+// Step 4 (§48): when neither the street nor the area is found, the middle of a city we're live in.
+describe("geocode: city-middle fallback", () => {
+  const LAGOS = { lat: "6.5244", lon: "3.3792" };
+  const fallback = (street: string, area: string, state: string | null = "Lagos") =>
+    new MapsCoGeocodingProvider().geocode({ street, area, city: "lagos" }, { cityFallback: { city: "Lagos", state } });
+
+  it("starts the pin in the city's middle (as the live list spells it), still an area point: installed builds ask to move it", async () => {
+    const queries = geocoder({ "Lagos, Lagos State": [LAGOS] });
+    expect(await fallback("12 Allen Avenue", "Nowhere Estate")).toEqual({ lat: 6.5244, lng: 3.3792, precision: "area", basis: "city" });
+    expect(queries().at(-1)).toBe("Lagos, Lagos State");
+  });
+
+  it("without a state, looks up the city alone", async () => {
+    const queries = geocoder({ Lagos: [LAGOS] });
+    expect(await fallback("12 Allen Avenue", "Nowhere Estate", null)).toMatchObject({ basis: "city" });
+    expect(queries().at(-1)).toBe("Lagos");
+  });
+
+  it("finds nothing when even the city can't be found", async () => {
+    geocoder({});
+    expect(await fallback("12 Allen Avenue", "Nowhere Estate")).toBeNull();
+  });
+
+  it("only when nothing else was found: a street found without its area is still the street", async () => {
+    geocoder({ "12 Allen Avenue, Nowhere Estate, lagos": [ALLEN_IKEJA], "Lagos, Lagos State": [LAGOS] });
+    expect(await fallback("12 Allen Avenue", "Nowhere Estate")).toMatchObject({ precision: "street", basis: "street" });
+  });
+
+  it("without the fallback (flag off, city not live, or not asked), finds nothing as before, and looks up no city", async () => {
+    const queries = geocoder({ "Lagos, Lagos State": [LAGOS], Lagos: [LAGOS] });
+    expect(await geocode("12 Allen Avenue", "Nowhere Estate")).toBeNull();
+    expect(queries()).not.toContain("Lagos, Lagos State");
+    expect(queries()).not.toContain("Lagos");
+  });
+
+  it.each([
+    ["Ikeja", "Lagos", "Ikeja, Lagos State"],
+    ["Ibadan", "Oyo State", "Ibadan, Oyo State"],
+    ["Abuja", "Federal Capital Territory", "Abuja, Federal Capital Territory"],
+    ["Lagos", null, "Lagos"],
+    ["Lagos", " ", "Lagos"],
+  ])("cityQuery(%s, %s) → %s", (city, state, query) => expect(cityQuery(city, state)).toBe(query));
 });
 
 describe("streetOnly: the street field without the area or city typed after it", () => {

@@ -121,7 +121,7 @@ function ConfirmActions({ o }: { o: ReturnType<typeof useOnboarding> }) {
         <HomePinPicker
           visible={placing}
           start={o.point.value}
-          zoom={HOME_PIN_ZOOM.area}
+          zoom={o.point.basis === "city" ? HOME_PIN_ZOOM.city : HOME_PIN_ZOOM.area}
           address={o.address}
           onClose={() => setPlacing(false)}
           onConfirm={(point) => {

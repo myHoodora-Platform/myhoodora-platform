@@ -24,7 +24,21 @@ export interface GeocodeResult {
    * of the area, and the neighbour has to place their home on the map themselves.
    */
   precision: "street" | "area";
+  /**
+   * Where the point came from, finer than `precision` and only for choosing the map's starting zoom and
+   * wording: "street", "area" (the area's middle), or "city" (the city's middle, when neither the street
+   * nor the area was found; precision is then "area"). Optional: builds that predate it ignore it and
+   * treat any "area" point as one to move onto their home.
+   */
+  basis?: "street" | "area" | "city";
 }
+
+/**
+ * `/api/geocode?…&fallback=city`: onboarding's request for the city's middle when neither the street nor
+ * the area is found (only in cities we're live in, and only while the server's flag is on). Other lookups,
+ * such as an alert's place, don't ask: a city-wide point is no use to them.
+ */
+export const CITY_FALLBACK_PARAM = { fallback: "city" } as const;
 
 export interface ReverseGeocodeResult {
   /** The geocoder's full description of the place. */

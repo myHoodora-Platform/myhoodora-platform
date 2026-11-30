@@ -1,5 +1,5 @@
 import { ApiError, errorMessage } from "@myhoodora/api-contract/errors";
-import { EMPTY_ADDRESS, joinAddress, splitAddress, type AddressParts } from "@myhoodora/api-contract/lookups";
+import { EMPTY_ADDRESS, joinAddress, splitAddress, type AddressParts, type GeocodeResult } from "@myhoodora/api-contract/lookups";
 import type { LocationPreview, NearbyHood } from "@myhoodora/api-contract/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth, useSignedInUser } from "@/core/auth/auth-provider";
@@ -32,6 +32,8 @@ interface Point {
   value: Coords;
   source: CoordsSource;
   accuracyM: number | null;
+  /** For an "area" point: the area's middle, or the city's when the area wasn't found either (§48). */
+  basis?: GeocodeResult["basis"];
 }
 
 const DRAFT_SAVE_DELAY_MS = 400;
@@ -80,7 +82,7 @@ export function useOnboarding() {
       if (draft && (draft.name.trim() || joinAddress(draft.address))) {
         setName(draft.name);
         setAddress(draft.address);
-        if (draft.coords && draft.source) setPoint({ value: draft.coords, source: draft.source, accuracyM: draft.accuracyM });
+        if (draft.coords && draft.source) setPoint({ value: draft.coords, source: draft.source, accuracyM: draft.accuracyM, ...(draft.basis && { basis: draft.basis }) });
         setStep(draft.step === "confirm" && draft.coords ? "confirm" : "details");
         return;
       }
@@ -101,7 +103,7 @@ export function useOnboarding() {
   useEffect(() => {
     if ((step !== "details" && step !== "confirm") || (!name.trim() && !joinAddress(address))) return;
     const timer = setTimeout(() => {
-      void saveDraft(user.uid, { name, address, coords: point?.value ?? null, source: point?.source ?? null, accuracyM: point?.accuracyM ?? null, step });
+      void saveDraft(user.uid, { name, address, coords: point?.value ?? null, source: point?.source ?? null, ...(point?.basis && { basis: point.basis }), accuracyM: point?.accuracyM ?? null, step });
     }, DRAFT_SAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [user.uid, step, name, address, point]);
@@ -184,7 +186,7 @@ export function useOnboarding() {
       }
       setBusy("finding");
       try {
-        const match = await geocode(user, address).catch((err: unknown) => {
+        const match = await geocode(user, address, { cityFallback: true }).catch((err: unknown) => {
           if (err instanceof ApiError && err.kind === "not_found") return null;
           throw err;
         });
@@ -192,7 +194,7 @@ export function useOnboarding() {
           setProblem(`We couldn't find ${address.area.trim()} in ${address.city.trim()}. Check the spelling, or use your current location.`);
           return;
         }
-        setPoint({ value: { lat: match.lat, lng: match.lng }, source: match.precision, accuracyM: null });
+        setPoint({ value: { lat: match.lat, lng: match.lng }, source: match.precision, accuracyM: null, ...(match.basis && { basis: match.basis }) });
         setStep("confirm");
       } catch (err) {
         setProblem(errorMessage(err));

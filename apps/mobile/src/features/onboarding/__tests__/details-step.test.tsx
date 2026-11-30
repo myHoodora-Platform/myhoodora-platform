@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { useEffect, useState } from "react";
 import type { AddressParts } from "@myhoodora/api-contract/lookups";
-import { confirmButton, DetailsStep } from "../onboarding-steps";
+import { ConfirmStep, confirmButton, DetailsStep } from "../onboarding-steps";
 import type { Onboarding } from "../use-onboarding";
 
 // The live cities, as the coverage list gives them (most Hoods first).
@@ -99,6 +99,31 @@ describe("confirmButton", () => {
   it("a placed pin joins the Hood it's in, like GPS", () => {
     expect(confirmButton(step("pin"))).toEqual({ label: "Yes, join Lekki Phase 1", enabled: true });
     expect(confirmButton(step("gps"))).toEqual({ label: "Yes, join Lekki Phase 1", enabled: true });
+  });
+});
+
+// Step 4 (§48): an area point in the city's middle says so.
+describe("ConfirmStep wording for an area point", () => {
+  const confirming = (basis?: "area" | "city") =>
+    ({
+      address: { street: "12 Allen Avenue", area: "Nowhere Estate", city: "Lagos" },
+      point: { value: { lat: 6.52, lng: 3.38 }, source: "area", accuracyM: null, ...(basis && { basis }) },
+      problem: null,
+      locate: { status: "idle" },
+      locateMe: jest.fn(),
+      backToDetails: jest.fn(),
+    }) as unknown as Onboarding;
+
+  it("the city's middle: names the city and asks for the pin", async () => {
+    await render(<ConfirmStep o={confirming("city")} />);
+    expect(screen.getByText("We couldn't find Nowhere Estate. We've started the map in Lagos. Move the pin onto your home.")).toBeTruthy();
+  });
+
+  it("the area's middle (or a build that sent no basis): as before", async () => {
+    for (const basis of ["area", undefined] as const) {
+      await render(<ConfirmStep o={confirming(basis)} />);
+      expect(screen.getByText(/We couldn't find 12 Allen Avenue in Nowhere Estate/)).toBeTruthy();
+    }
   });
 });
 

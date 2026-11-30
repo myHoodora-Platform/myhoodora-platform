@@ -211,3 +211,53 @@ describe("GET /api/geocode logs its outcome", () => {
     expect(outcomes(info)).toHaveLength(1);
   });
 });
+
+// Step 4 (§48): the city-middle fallback, behind GEOCODE_CITY_FALLBACK, for onboarding's lookups only.
+describe("GET /api/geocode city-middle fallback", () => {
+  const COVERAGE = { total: 3, states: [{ state: "Lagos", hoods: 3, cities: [{ city: "Lagos", areas: ["Ikeja", "Yaba", "Lekki Phase 1"] }] }] };
+  /** The coverage API, and a geocoder that knows only Lagos's middle. */
+  const answers = () =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/neighborhoods/coverage")) return Response.json(COVERAGE);
+        return Response.json(url.searchParams.get("q") === "Lagos, Lagos State" ? [{ lat: "6.5244", lon: "3.3792" }] : []);
+      }),
+    );
+  const lookUp = (city = "Lagos", extra: Record<string, string> = { fallback: "city" }) =>
+    geocode(get(`/api/geocode?${new URLSearchParams({ street: "12 Allen Avenue", area: "Nowhere Estate", city, ...extra })}`, { as: "sc:ada" }));
+
+  beforeEach(() => {
+    answers();
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    delete process.env.GEOCODE_CITY_FALLBACK;
+  });
+
+  it("flag on, asked, a city we're live in (any case): the city's middle as an area point, logged as city", async () => {
+    process.env.GEOCODE_CITY_FALLBACK = "on";
+    const res = await lookUp("lagos");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ lat: 6.5244, lng: 3.3792, precision: "area", basis: "city" });
+    const lines = vi.mocked(console.info).mock.calls.map(([l]) => JSON.parse(String(l)));
+    expect(lines).toContainEqual({ event: "geocode_outcome", outcome: "city", city: "lagos", area: "Nowhere Estate" });
+  });
+
+  it("a city we're not live in: 404 as before", async () => {
+    process.env.GEOCODE_CITY_FALLBACK = "on";
+    expect((await lookUp("Abeokuta")).status).toBe(404);
+  });
+
+  it("not asked for (an alert's place): 404 as before, even with the flag on", async () => {
+    process.env.GEOCODE_CITY_FALLBACK = "on";
+    expect((await lookUp("Lagos", {})).status).toBe(404);
+  });
+
+  it.each([undefined, "off", "true", "ON"])("flag %s: today's behaviour (404), and coverage isn't even fetched", async (flag) => {
+    if (flag !== undefined) process.env.GEOCODE_CITY_FALLBACK = flag;
+    expect((await lookUp()).status).toBe(404);
+    expect(vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u)).some((u) => u.includes("/neighborhoods/coverage"))).toBe(false);
+  });
+});
