@@ -149,6 +149,12 @@ TanStack Query (server state), React Hook Form with Zod (same major as the web, 
 - It ships as an EAS Update: `@maplibre/maplibre-react-native` came in with alerts (`7b0b3ea`, 28 Oct), before the 1.0.1 version bump, so it's in the 1.0.1 native builds. Store builds older than that commit don't have it.
 - The confirm step still offers the phone's location, or editing the street, as before.
 
+**Update (30 Nov 2026, Step 5): "Are you at home right now?" first.** After the name, the person answers Yes or No.
+
+- **Yes:** the phone's location (high accuracy), asked for only then (nothing is asked for on opening). Within 500 m (`HOME_GPS_MAX_M`, shared in `packages/api-contract/src/lookups.ts`) it's a `"gps"` point: Hood preview, confirm, `PATCH /users/me/onboarding` with `location: { lat, lng }` and **no address**, then `verify-location`. Looser (500 m to 1 km; past 1 km the phone's fix is refused as approximate) the confirm step opens the home-pin map on it, and what they confirm is a `"pin"`. Refused, off or timed out: one line, "Try again", or "Type your address instead", which is the No path. `/api/reverse-geocode` is no longer called from onboarding, and no address is ever saved on the person's behalf.
+- **No:** the typed address, looked up as before (Steps 2 to 4). The address is required only on this path.
+- The checks follow the path (`detailsErrors(name, address, atHome)`), kept in the draft as `atHome`. The confirm step shows "Your current location" when there's no address. The Hood preview and confirm stay on every path.
+
 ## ADR-008 · Turborepo and CI tasks · Accepted, done (CI checks run on every push)
 
 - Rename the existing `build` script (`node scripts/ci-build.js`, which starts EAS builds) to `eas:build`. **No mobile task named `build`**, so that `turbo run build` in CI never starts a paid native build.

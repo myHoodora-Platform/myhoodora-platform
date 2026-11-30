@@ -8,11 +8,14 @@ export function previewLocation(user: User, coords: Coords): Promise<LocationPre
   return apiFetch(user, "/users/me/verify-location/preview", { method: "POST", json: { lat: coords.lat, lng: coords.lng } });
 }
 
-/** Saves name and address and marks the account onboarded. Done before verifying, as on the web. */
-export function completeOnboarding(user: User, input: { displayName: string; address: string; coords: Coords }): Promise<unknown> {
+/**
+ * Saves name and location and marks the account onboarded. Done before verifying, as on the web. At home
+ * there's no address (Step 5): only the point is saved, and none is made up from it.
+ */
+export function completeOnboarding(user: User, input: { displayName: string; address?: string; coords: Coords }): Promise<unknown> {
   return apiFetch(user, "/users/me/onboarding", {
     method: "PATCH",
-    json: { displayName: input.displayName, location: { address: input.address, lat: input.coords.lat, lng: input.coords.lng } },
+    json: { displayName: input.displayName, location: { ...(input.address && { address: input.address }), lat: input.coords.lat, lng: input.coords.lng } },
   });
 }
 

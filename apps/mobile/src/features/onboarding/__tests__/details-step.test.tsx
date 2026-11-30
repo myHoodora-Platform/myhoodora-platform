@@ -24,6 +24,9 @@ function Harness({ start, errors }: { start: AddressParts; errors?: Record<strin
   const o = {
     name: "Ada Okafor",
     editName: jest.fn(),
+    // The typed-address path (Step 5's "No").
+    atHome: false,
+    chooseAtHome: jest.fn(),
     address,
     editAddress: (patch: Partial<AddressParts>) => setAddress((a) => ({ ...a, ...patch })),
     point: null,
@@ -124,6 +127,90 @@ describe("ConfirmStep wording for an area point", () => {
       await render(<ConfirmStep o={confirming(basis)} />);
       expect(screen.getByText(/We couldn't find 12 Allen Avenue in Nowhere Estate/)).toBeTruthy();
     }
+  });
+});
+
+// Step 5: "Are you at home right now?"
+describe("DetailsStep: are you at home?", () => {
+  const step = (over: Record<string, unknown>) =>
+    ({
+      name: "Ada Okafor",
+      editName: jest.fn(),
+      atHome: null,
+      chooseAtHome: jest.fn(),
+      address: EMPTY,
+      editAddress: jest.fn(),
+      point: null,
+      problem: null,
+      errors: null,
+      locate: { status: "idle" },
+      locateMe: jest.fn(),
+      forgetLocation: jest.fn(),
+      toConfirm: jest.fn(),
+      ...over,
+    }) as unknown as Onboarding;
+
+  it("asks first, with no address fields until they answer No", async () => {
+    const o = step({});
+    await render(<DetailsStep o={o} />);
+    expect(screen.getByText("Are you at home right now?")).toBeTruthy();
+    expect(screen.queryByLabelText("Street address")).toBeNull();
+    await fireEvent.press(screen.getByRole("radio", { name: "Yes, I'm at home" }));
+    expect(o.chooseAtHome).toHaveBeenCalledWith(true);
+    await fireEvent.press(screen.getByRole("radio", { name: "No" }));
+    expect(o.chooseAtHome).toHaveBeenCalledWith(false);
+  });
+
+  it("at home: shows the location, never the address fields", async () => {
+    await render(<DetailsStep o={step({ atHome: true, locate: { status: "found", accuracyM: 40 } })} />);
+    expect(screen.getByText("Location found")).toBeTruthy();
+    expect(screen.getByText("Within about 40 m. You'll check it on a map next.")).toBeTruthy();
+    expect(screen.queryByLabelText("Street address")).toBeNull();
+  });
+
+  it("at home but refused: one line, then try again or type instead", async () => {
+    const o = step({ atHome: true, locate: { status: "failed", message: "Location Services are off on this phone." } });
+    await render(<DetailsStep o={o} />);
+    expect(screen.getByText("Location Services are off on this phone.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(o.locateMe).toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("Type your address instead"));
+    expect(o.chooseAtHome).toHaveBeenCalledWith(false);
+  });
+
+  it("says when the question hasn't been answered", async () => {
+    await render(<DetailsStep o={step({ errors: { atHome: "Tell us whether you're at home right now." } })} />);
+    expect(screen.getByText("Tell us whether you're at home right now.")).toBeTruthy();
+  });
+});
+
+describe("ConfirmStep at home", () => {
+  const LEKKI = { hood: { id: "h1", name: "Lekki Phase 1", city: "Lagos" }, nearbyHoods: [] };
+  const at = (accuracyM: number) =>
+    ({
+      atHome: true,
+      address: EMPTY,
+      point: { value: { lat: 6.44, lng: 3.47 }, source: "gps", accuracyM },
+      preview: LEKKI,
+      previewError: null,
+      problem: null,
+      locate: { status: "found", accuracyM },
+      locateMe: jest.fn(),
+      backToDetails: jest.fn(),
+      retryPreview: jest.fn(),
+    }) as unknown as Onboarding;
+
+  it("names it 'Your current location', with no address", async () => {
+    await render(<ConfirmStep o={at(25)} />);
+    expect(screen.getByText("Your current location")).toBeTruthy();
+    expect(screen.queryByText("Your address")).toBeNull();
+  });
+
+  it("a fix looser than 500 m asks for the pin, and the button opens the map", async () => {
+    await render(<ConfirmStep o={at(700)} />);
+    expect(screen.getByText("Your phone placed you within about 700 m. Move the pin onto your home.")).toBeTruthy();
+    expect(confirmButton(at(700))).toEqual({ label: "Place your home on the map", enabled: true, placeOnMap: true });
+    expect(confirmButton(at(500))).toEqual({ label: "Yes, join Lekki Phase 1", enabled: true });
   });
 });
 

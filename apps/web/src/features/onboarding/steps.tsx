@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, ArrowRight, Check, Hourglass, Info, Loader2, LocateFixed, MapPin, MapPinned, PartyPopper, Pencil, RefreshCw, Send, ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, Check, Hourglass, House, Info, Keyboard, Loader2, LocateFixed, MapPin, MapPinned, PartyPopper, Pencil, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import { Button } from "@myhoodora/ui/button";
 import { cn } from "@myhoodora/ui/utils";
 import { Field, fieldAria, fieldInputClass } from "@/components/shared/field";
@@ -11,7 +11,7 @@ import { useCoverage } from "@/lib/api/use-coverage";
 import { formatDistance } from "@/lib/format";
 import type { LocationPreview, NearbyHood } from "@/lib/api/types";
 import type { GeocodeResult } from "@myhoodora/api-contract/lookups";
-import { joinAddress, type AddressParts, type PinSource } from "./address";
+import { gpsTooLoose, joinAddress, pinNeedsPlacing, type AddressParts, type AtHome, type PinSource } from "./address";
 import { LocationMap } from "./location-map";
 import { PrivacyNote } from "./onboarding-shell";
 
@@ -35,10 +35,10 @@ function StepHeading({ title, description }: { title: string; description: strin
 
 // ── Step 1: name + address ──────────────────────────────────────────────────
 
-/** Finding the device's location: automatic on arrival, or from the button. */
+/** Finding the device's location, once they've said they're at home. */
 export interface LocateState {
   status: "idle" | "detecting" | "found" | "failed";
-  /** "failed": why, in words for the neighbour. */
+  /** "failed": why, in one line for the neighbour. */
   message?: string;
   /** "found": how far off the device says it may be, in metres. */
   accuracyM?: number;
@@ -46,28 +46,86 @@ export interface LocateState {
 
 interface DetailsStepProps {
   name: string;
+  /** "Are you at home right now?": the path, or null until they answer. */
+  atHome: AtHome;
   address: AddressParts;
   locate: LocateState;
-  /** The pin is from GPS or the map, and stays put while the address is edited. */
+  /** Not at home, but the pin was placed on the map: it stays put while the address is edited. */
   pinKept: boolean;
   geocoding: boolean;
   error: string | null;
   onName: (v: string) => void;
+  onAtHome: (home: boolean) => void;
   onAddress: (v: AddressParts) => void;
+  /** Ask the device again (after a refusal or a timeout). */
   onDetect: () => void;
-  /** Look up the typed address instead of keeping the pin (they aren't at home). */
+  /** Look up the typed address instead of keeping the placed pin. */
   onUseTypedAddress: () => void;
   onNext: () => void;
 }
 
-function locateLabel(locate: LocateState) {
-  if (locate.status === "detecting") return { title: "Finding your location…", detail: "Allow location access if your browser asks." };
-  if (locate.status === "found") {
-    const within = locate.accuracyM ? ` (within about ${formatDistance(Math.round(locate.accuracyM))})` : "";
-    return { title: "Location found", detail: `We found you${within}. Check your address below.` };
-  }
-  if (locate.status === "failed") return { title: "Use my current location", detail: locate.message ?? "We couldn't find your location. Type your address below." };
-  return { title: "Use my current location", detail: "Fastest and most accurate, best done at home" };
+function ChoiceButton({ selected, onClick, Icon, title, detail }: { selected: boolean; onClick: () => void; Icon: typeof House; title: string; detail: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={cn(
+        "flex items-start gap-3 rounded-xl border-2 p-4 text-left transition-colors",
+        selected ? "border-primary bg-primary/5" : "border-border hover:border-primary/60 hover:bg-primary/5",
+      )}
+    >
+      <Icon className={cn("mt-0.5 size-5 shrink-0", selected ? "text-primary" : "text-muted-foreground")} aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block font-bold">{title}</span>
+        <span className="block text-sm text-muted-foreground">{detail}</span>
+      </span>
+      {selected && <Check className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />}
+    </button>
+  );
+}
+
+/** At home: where the device's location stands, and what to do when it can't be had. */
+function LocateStatus({ locate, onDetect, onTypeInstead }: { locate: LocateState; onDetect: () => void; onTypeInstead: () => void }) {
+  const found = locate.status === "found";
+  return (
+    <div aria-live="polite" className={cn("flex items-start gap-3 rounded-xl p-4", found ? "bg-primary/5" : locate.status === "failed" ? "bg-warning-soft" : "bg-muted/60")}>
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+        {locate.status === "detecting" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : found ? <Check className="size-4" aria-hidden /> : <LocateFixed className="size-4" aria-hidden />}
+      </span>
+      <div className="min-w-0 flex-1 space-y-2 text-sm">
+        {locate.status === "detecting" && (
+          <p>
+            <span className="block font-bold">Finding your location…</span>
+            <span className="text-muted-foreground">Allow location access if your browser asks.</span>
+          </p>
+        )}
+        {found && (
+          <p>
+            <span className="block font-bold">Location found</span>
+            <span className="text-muted-foreground">
+              {locate.accuracyM ? `Within about ${accuracyText(locate.accuracyM)}. ` : ""}You&apos;ll check it on a map next.
+            </span>
+          </p>
+        )}
+        {(locate.status === "failed" || locate.status === "idle") && (
+          <>
+            <p className="font-semibold">{locate.status === "failed" ? locate.message : "We'll use your device's location."}</p>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              <button type="button" onClick={onDetect} className="font-semibold text-primary hover:underline">
+                {locate.status === "failed" ? "Try again" : "Use my location"}
+              </button>
+              {locate.status === "failed" && (
+                <button type="button" onClick={onTypeInstead} className="font-semibold text-primary hover:underline">
+                  Type your address instead
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
 }
 
 const NOT_LISTED = "__not_listed__";
@@ -122,11 +180,9 @@ function CityField({ cities, city, onCity }: { cities: string[]; city: string; o
   );
 }
 
-export function DetailsStep({ name, address, locate, pinKept, geocoding, error, onName, onAddress, onDetect, onUseTypedAddress, onNext }: DetailsStepProps) {
+export function DetailsStep({ name, atHome, address, locate, pinKept, geocoding, error, onName, onAtHome, onAddress, onDetect, onUseTypedAddress, onNext }: DetailsStepProps) {
   const coverage = useCoverage();
   const detecting = locate.status === "detecting";
-  const found = locate.status === "found";
-  const label = locateLabel(locate);
   const set = (part: keyof AddressParts) => (e: React.ChangeEvent<HTMLInputElement>) => onAddress({ ...address, [part]: e.target.value });
   return (
     <form
@@ -155,64 +211,52 @@ export function DetailsStep({ name, address, locate, pinKept, geocoding, error, 
           />
         </Field>
 
-        <div className="space-y-3">
-          <p className="text-sm font-semibold">Where do you live?</p>
-          <button
-            type="button"
-            onClick={onDetect}
-            disabled={detecting}
-            className={cn(
-              "flex w-full items-center gap-3 rounded-xl border-2 p-4 text-left transition-colors disabled:opacity-70",
-              found ? "border-primary bg-primary/5" : "border-primary/30 hover:border-primary hover:bg-primary/5",
-            )}
-          >
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-              {detecting ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <LocateFixed className="size-5" aria-hidden />}
-            </span>
-            <span className="min-w-0 flex-1" aria-live="polite">
-              <span className="block font-bold">{label.title}</span>
-              <span className={cn("block text-sm", locate.status === "failed" ? "text-foreground" : "text-muted-foreground")}>{label.detail}</span>
-            </span>
-            {found && <Check className="size-5 shrink-0 text-primary" aria-hidden />}
-          </button>
-
-          <div className="flex items-center gap-3 text-xs font-semibold text-muted-foreground uppercase">
-            <span className="h-px flex-1 bg-border" /> {found ? "check it" : "or type it"} <span className="h-px flex-1 bg-border" />
-          </div>
-
-          {/* "Street address", not "Address": the lookup adds the area and city itself (Step 2 of the brief). */}
-          <Field label="Street address" htmlFor="onb-street">
-            <input
-              {...fieldAria("onb-street", undefined, true)}
-              value={address.street}
-              onChange={set("street")}
-              autoComplete="address-line1"
-              placeholder="e.g. 12 Admiralty Way"
-              className={fieldInputClass}
-            />
-          </Field>
+        <fieldset className="space-y-3">
+          <legend className="mb-3 text-sm font-semibold">Are you at home right now?</legend>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Area" htmlFor="onb-area" hint="Many streets share a name. This tells us which is yours.">
-              <input
-                {...fieldAria("onb-area", undefined, true)}
-                value={address.area}
-                onChange={set("area")}
-                autoComplete="address-line2"
-                placeholder="e.g. Lekki Phase 1 or Magodo GRA"
-                className={fieldInputClass}
-              />
-            </Field>
-            <CityField cities={cityNames(coverage.cities)} city={address.city} onCity={(city) => onAddress({ ...address, city })} />
+            <ChoiceButton selected={atHome === true} onClick={() => onAtHome(true)} Icon={House} title="Yes, I'm at home" detail="We'll use your location: no address to type" />
+            <ChoiceButton selected={atHome === false} onClick={() => onAtHome(false)} Icon={Keyboard} title="No" detail="I'll type my address" />
           </div>
-          {pinKept && (
-            <p className="text-xs text-muted-foreground">
-              We&apos;ll match you using the location we found, and you&apos;ll check it on a map next. Not at home right now?{" "}
-              <button type="button" onClick={onUseTypedAddress} className="font-semibold text-primary hover:underline">
-                Find the address above instead
-              </button>
-            </p>
+
+          {atHome === true && <LocateStatus locate={locate} onDetect={onDetect} onTypeInstead={() => onAtHome(false)} />}
+
+          {atHome === false && (
+            <div className="space-y-3 pt-1">
+              {/* "Street address", not "Address": the lookup adds the area and city itself (Step 2 of the brief). */}
+              <Field label="Street address" htmlFor="onb-street">
+                <input
+                  {...fieldAria("onb-street", undefined, true)}
+                  value={address.street}
+                  onChange={set("street")}
+                  autoComplete="address-line1"
+                  placeholder="e.g. 12 Admiralty Way"
+                  className={fieldInputClass}
+                />
+              </Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Area" htmlFor="onb-area" hint="Many streets share a name. This tells us which is yours.">
+                  <input
+                    {...fieldAria("onb-area", undefined, true)}
+                    value={address.area}
+                    onChange={set("area")}
+                    autoComplete="address-line2"
+                    placeholder="e.g. Lekki Phase 1 or Magodo GRA"
+                    className={fieldInputClass}
+                  />
+                </Field>
+                <CityField cities={cityNames(coverage.cities)} city={address.city} onCity={(city) => onAddress({ ...address, city })} />
+              </div>
+              {pinKept && (
+                <p className="text-xs text-muted-foreground">
+                  We&apos;ll match you using the pin you placed on the map, and you&apos;ll check it again next.{" "}
+                  <button type="button" onClick={onUseTypedAddress} className="font-semibold text-primary hover:underline">
+                    Find the address above instead
+                  </button>
+                </p>
+              )}
+            </div>
           )}
-        </div>
+        </fieldset>
       </div>
 
       <PrivacyNote />
@@ -227,6 +271,8 @@ export function DetailsStep({ name, address, locate, pinKept, geocoding, error, 
 // ── Step 2: confirm the pin, and see the Hood ───────────────────────────────
 
 interface ConfirmStepProps {
+  /** At home: the device's location, and no address (Step 5). */
+  atHome: AtHome;
   address: AddressParts;
   coords: { lat: number; lng: number } | null;
   pinSource: PinSource | null;
@@ -243,6 +289,9 @@ interface ConfirmStepProps {
   onBack: () => void;
   onConfirm: () => void;
 }
+
+/** "50 m", "1.2 km": how far off a device's location may be (formatDistance without "about … away"). */
+const accuracyText = (metres: number) => formatDistance(Math.round(metres)).replace(/^about /, "").replace(/ away$/, "");
 
 /** A city's middle (§48) starts the map wider, so the neighbour can find their part of town. */
 const CITY_MIDDLE_ZOOM = 12;
@@ -303,8 +352,9 @@ function HoodVerdict({ preview, previewing, previewError, onRetry }: { preview: 
   );
 }
 
-export function ConfirmStep({ address, coords, pinSource, basis, accuracyM, preview, previewing, previewError, error, onPick, onRetryPreview, onBack, onConfirm }: ConfirmStepProps) {
-  const needsPin = pinSource === "area";
+export function ConfirmStep({ atHome, address, coords, pinSource, basis, accuracyM, preview, previewing, previewError, error, onPick, onRetryPreview, onBack, onConfirm }: ConfirmStepProps) {
+  const needsPin = pinNeedsPlacing(pinSource, accuracyM);
+  const looseGps = pinSource === "gps" && gpsTooLoose(accuracyM);
   const settled = !previewing && !previewError && preview !== null;
   const hood = settled ? preview.hood : null;
   const blocked = Boolean(hood && preview?.cannotJoin);
@@ -317,7 +367,9 @@ export function ConfirmStep({ address, coords, pinSource, basis, accuracyM, prev
       {needsPin && (
         <div role="status" className="flex items-start gap-3 rounded-xl bg-warning-soft p-4 text-sm">
           <MapPin className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
-          {basis === "city" ? (
+          {looseGps ? (
+            <p>Your device placed you within about {accuracyText(accuracyM!)}. Move the pin onto your home.</p>
+          ) : basis === "city" ? (
             <p>
               We couldn&apos;t find {address.area.trim() || "your area"}. We&apos;ve started the map in {address.city.trim() || "your city"}. Move the pin onto your home.
             </p>
@@ -329,10 +381,10 @@ export function ConfirmStep({ address, coords, pinSource, basis, accuracyM, prev
           )}
         </div>
       )}
-      {pinSource === "gps" && accuracyM !== null && accuracyM > LOOSE_GPS_M && (
+      {pinSource === "gps" && accuracyM !== null && accuracyM > LOOSE_GPS_M && !looseGps && (
         <div className="flex items-start gap-3 rounded-xl bg-muted/60 p-4 text-sm text-muted-foreground">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <p>Your device placed you within about {formatDistance(Math.round(accuracyM))}. If the pin isn&apos;t on your home, move it there.</p>
+          <p>Your device placed you within about {accuracyText(accuracyM)}. If the pin isn&apos;t on your home, move it there.</p>
         </div>
       )}
       <div className="overflow-hidden rounded-2xl border border-border bg-card">
@@ -340,8 +392,17 @@ export function ConfirmStep({ address, coords, pinSource, basis, accuracyM, prev
         <div className="flex items-start gap-3 border-b border-border p-4">
           <MapPin className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold">Your address</p>
-            <p className="text-sm text-muted-foreground">{joinAddress(address)}</p>
+            {atHome ? (
+              <>
+                <p className="text-sm font-bold">Your current location</p>
+                <p className="text-sm text-muted-foreground">No address needed: only your neighbourhood&apos;s name is shown to others.</p>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-bold">Your address</p>
+                <p className="text-sm text-muted-foreground">{joinAddress(address)}</p>
+              </>
+            )}
           </div>
           <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
             <Pencil className="size-3.5" aria-hidden /> Edit

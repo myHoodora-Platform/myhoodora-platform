@@ -60,12 +60,24 @@ async function started() {
 async function typedAndConfirming(precision: "street" | "area" = "street") {
   mockLocation.geocode.mockResolvedValue({ ...HOME, precision });
   const hook = await started();
+  // "Are you at home right now?" No: the typed address (Step 5).
+  await act(async () => hook.result.current.chooseAtHome(false));
   await act(async () => {
     hook.result.current.editName("Ada Okafor");
     hook.result.current.editAddress({ street: "12 Admiralty Way", area: "Lekki Phase 1", city: "Lagos" });
   });
   await act(() => hook.result.current.toConfirm());
   expect(hook.result.current.step).toBe("confirm");
+  return hook;
+}
+
+/** Name, then "Yes, I'm at home", with the phone answering as given. */
+async function atHomeWith(position: unknown) {
+  mockLocation.currentPosition.mockResolvedValue(position);
+  const hook = await started();
+  await act(async () => hook.result.current.editName("Ada Okafor"));
+  await act(async () => hook.result.current.chooseAtHome(true));
+  await waitFor(() => expect(hook.result.current.locate.status).not.toBe("locating"));
   return hook;
 }
 
@@ -81,42 +93,81 @@ describe("useOnboarding", () => {
     expect(hook.result.current.joinedHood).toBe("Lekki Phase 1");
   });
 
-  it("shows field errors and asks nothing of the API while the form is incomplete", async () => {
+  it("shows field errors and asks nothing of the API while the form is incomplete: first the path, then the address", async () => {
     const hook = await started();
+    await act(() => hook.result.current.toConfirm());
+    expect(hook.result.current.errors).toEqual({ name: expect.any(String), atHome: "Tell us whether you're at home right now." });
+    await act(async () => hook.result.current.chooseAtHome(false));
     await act(() => hook.result.current.toConfirm());
     expect(hook.result.current.errors).toMatchObject({ name: expect.any(String), street: expect.any(String) });
     expect(mockLocation.geocode).not.toHaveBeenCalled();
+    expect(mockLocation.currentPosition).not.toHaveBeenCalled();
     expect(hook.result.current.step).toBe("details");
   });
 
-  it("location denied: says so, and typing the address still works", async () => {
-    mockLocation.currentPosition.mockResolvedValue({ ok: false, reason: "denied" });
-    const hook = await started();
-    await act(() => hook.result.current.locateMe());
-    expect(hook.result.current.locate).toEqual({ status: "failed", message: "Location is off for myHoodora." });
-    expect(hook.result.current.point).toBeNull();
-  });
-
-  it("location granted: fills the address to check, and keeps the GPS point while it's edited", async () => {
-    mockLocation.currentPosition.mockResolvedValue({ ok: true, coords: HOME, accuracyM: 25 });
-    mockLocation.reverseGeocode.mockResolvedValue({ address: "x", parts: { street: "Admiralty Way", area: "Lekki Phase 1", city: "Lagos" } });
-    const hook = await started();
-    await act(() => hook.result.current.locateMe());
-    expect(hook.result.current.address).toEqual({ street: "Admiralty Way", area: "Lekki Phase 1", city: "Lagos" });
-    await act(async () => hook.result.current.editAddress({ street: "12 Admiralty Way" }));
+  // Step 5: at home, the phone's location and no address.
+  it("at home with a good fix: no address asked for or looked up; previews, saves only the point, verifies as GPS", async () => {
+    const hook = await atHomeWith({ ok: true, coords: HOME, accuracyM: 25 });
     expect(hook.result.current.point).toEqual({ value: HOME, source: "gps", accuracyM: 25 });
-  });
-
-  it("says how the point was found when verifying: GPS here (contract §47)", async () => {
-    mockLocation.currentPosition.mockResolvedValue({ ok: true, coords: HOME, accuracyM: 25 });
-    mockLocation.reverseGeocode.mockResolvedValue({ address: "x", parts: { street: "12 Admiralty Way", area: "Lekki Phase 1", city: "Lagos" } });
-    const hook = await started();
-    await act(() => hook.result.current.locateMe());
-    await act(async () => hook.result.current.editName("Ada Okafor"));
     await act(() => hook.result.current.toConfirm());
+    expect(hook.result.current.errors).toBeNull();
+    expect(hook.result.current.step).toBe("confirm");
     await waitFor(() => expect(hook.result.current.preview?.hood?.name).toBe("Lekki Phase 1"));
     await act(() => hook.result.current.confirm());
+    expect(mockApi.completeOnboarding).toHaveBeenCalledWith(user, { displayName: "Ada Okafor", coords: HOME });
     expect(mockApi.verifyLocation).toHaveBeenCalledWith(user, HOME, "h1", "gps");
+    expect(mockLocation.reverseGeocode).not.toHaveBeenCalled();
+    expect(mockLocation.geocode).not.toHaveBeenCalled();
+    expect(hook.result.current.address).toEqual({ street: "", area: "", city: "" });
+  });
+
+  it("at home with a fix looser than 500 m: no Hood until the home is placed on the map, then it joins as a pin", async () => {
+    const PLACED = { lat: 6.4481, lng: 3.4733 };
+    const hook = await atHomeWith({ ok: true, coords: HOME, accuracyM: 700 });
+    await act(() => hook.result.current.toConfirm());
+    expect(hook.result.current.step).toBe("confirm");
+    expect(mockApi.previewLocation).not.toHaveBeenCalled();
+    await act(async () => hook.result.current.placePin(PLACED));
+    await waitFor(() => expect(hook.result.current.preview?.hood?.name).toBe("Lekki Phase 1"));
+    await act(() => hook.result.current.confirm());
+    expect(mockApi.completeOnboarding).toHaveBeenCalledWith(user, { displayName: "Ada Okafor", coords: PLACED });
+    expect(mockApi.verifyLocation).toHaveBeenCalledWith(user, PLACED, "h1", "pin");
+  });
+
+  it("at home but the location is refused: one line, no way on without it, and 'type instead' goes to the address", async () => {
+    const hook = await atHomeWith({ ok: false, reason: "denied" });
+    expect(hook.result.current.locate).toEqual({ status: "failed", message: "Location is off for myHoodora. You can allow it in Settings." });
+    await act(() => hook.result.current.toConfirm());
+    expect(hook.result.current.step).toBe("details");
+    expect(hook.result.current.problem).toBe("We need your location first. Try again, or type your address instead.");
+    await act(async () => hook.result.current.chooseAtHome(false));
+    expect(hook.result.current.atHome).toBe(false);
+    expect(hook.result.current.locate).toEqual({ status: "idle" });
+    await act(() => hook.result.current.toConfirm());
+    expect(hook.result.current.errors?.street).toEqual(expect.any(String));
+  });
+
+  it("choosing to type the address drops a GPS fix, and one that arrives late is ignored", async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    mockLocation.currentPosition.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const hook = await started();
+    await act(async () => hook.result.current.chooseAtHome(true));
+    await act(async () => hook.result.current.chooseAtHome(false));
+    await act(async () => answer({ ok: true, coords: HOME, accuracyM: 25 }));
+    expect(hook.result.current.point).toBeNull();
+    expect(hook.result.current.locate).toEqual({ status: "idle" });
+  });
+
+  it("keeps the path in the draft", async () => {
+    await atHomeWith({ ok: true, coords: HOME, accuracyM: 25 });
+    await waitFor(() => expect(mockStore.saveDraft).toHaveBeenLastCalledWith("u1", expect.objectContaining({ atHome: true, source: "gps" })));
+  });
+
+  it("resumes on the path from the draft", async () => {
+    mockStore.readDraft.mockResolvedValue({ name: "Ada", address: { street: "", area: "", city: "" }, atHome: true, coords: HOME, source: "gps", accuracyM: 25, step: "confirm" });
+    const hook = await renderHook(() => useOnboarding());
+    await waitFor(() => expect(hook.result.current.step).toBe("confirm"));
+    expect(hook.result.current.atHome).toBe(true);
   });
 
   it("only the area found, then the home placed on the map: previews that pin's Hood and verifies it as a pin (Step 3)", async () => {
@@ -142,6 +193,7 @@ describe("useOnboarding", () => {
   it("asks for a city's middle when nothing else is found, and keeps where an area point came from (§48)", async () => {
     mockLocation.geocode.mockResolvedValue({ lat: 6.5244, lng: 3.3792, precision: "area", basis: "city" });
     const hook = await started();
+    await act(async () => hook.result.current.chooseAtHome(false));
     await act(async () => {
       hook.result.current.editName("Ada Okafor");
       hook.result.current.editAddress({ street: "12 Allen Avenue", area: "Nowhere Estate", city: "Lagos" });

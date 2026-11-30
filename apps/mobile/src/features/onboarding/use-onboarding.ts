@@ -3,10 +3,10 @@ import { EMPTY_ADDRESS, joinAddress, splitAddress, type AddressParts, type Geoco
 import type { LocationPreview, NearbyHood } from "@myhoodora/api-contract/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth, useSignedInUser } from "@/core/auth/auth-provider";
-import { currentPosition, geocode, POSITION_PROBLEM, reverseGeocode, type Coords } from "@/core/location/location";
+import { currentPosition, geocode, type Coords } from "@/core/location/location";
 import { clearDraft, clearOnboardingSkipped, readDraft, saveDraft, type CoordsSource } from "@/core/onboarding/onboarding-store";
 import { completeOnboarding, previewLocation, requestHood, verifyLocation } from "./onboarding-api";
-import { confirmAction, coordsFollowAddress, detailsErrors, type DetailsErrors } from "./onboarding-rules";
+import { AT_HOME_PROBLEM, confirmAction, coordsFollowAddress, detailsErrors, needsBetterPoint, type DetailsErrors } from "./onboarding-rules";
 import { signal } from "@/features/feedback/engagement";
 
 /**
@@ -44,6 +44,8 @@ export function useOnboarding() {
   const [step, setStep] = useState<Step>("loading");
   const [name, setName] = useState("");
   const [address, setAddress] = useState<AddressParts>(EMPTY_ADDRESS);
+  /** "Are you at home right now?" (Step 5): at home, the phone's location and no address; not, the typed address. */
+  const [atHome, setAtHome] = useState<boolean | null>(null);
   const [point, setPoint] = useState<Point | null>(null);
   const [locate, setLocate] = useState<LocateState>({ status: "idle" });
   const [errors, setErrors] = useState<DetailsErrors | null>(null);
@@ -63,6 +65,8 @@ export function useOnboarding() {
   const confirmedHood = useRef<string | undefined>(undefined);
   /** One action at a time, even with taps faster than a render. */
   const inFlight = useRef(false);
+  /** The latest location request: a fix that arrives after they chose to type their address is dropped. */
+  const locateTicket = useRef(0);
 
   const once = useCallback(async (work: () => Promise<void>) => {
     if (inFlight.current) return;
@@ -82,6 +86,7 @@ export function useOnboarding() {
       if (draft && (draft.name.trim() || joinAddress(draft.address))) {
         setName(draft.name);
         setAddress(draft.address);
+        setAtHome(draft.atHome ?? null);
         if (draft.coords && draft.source) setPoint({ value: draft.coords, source: draft.source, accuracyM: draft.accuracyM, ...(draft.basis && { basis: draft.basis }) });
         setStep(draft.step === "confirm" && draft.coords ? "confirm" : "details");
         return;
@@ -103,13 +108,14 @@ export function useOnboarding() {
   useEffect(() => {
     if ((step !== "details" && step !== "confirm") || (!name.trim() && !joinAddress(address))) return;
     const timer = setTimeout(() => {
-      void saveDraft(user.uid, { name, address, coords: point?.value ?? null, source: point?.source ?? null, ...(point?.basis && { basis: point.basis }), accuracyM: point?.accuracyM ?? null, step });
+      void saveDraft(user.uid, { name, address, atHome, coords: point?.value ?? null, source: point?.source ?? null, ...(point?.basis && { basis: point.basis }), accuracyM: point?.accuracyM ?? null, step });
     }, DRAFT_SAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [user.uid, step, name, address, point]);
+  }, [user.uid, step, name, address, atHome, point]);
 
-  // Step 2: which Hood the point is in. Asked on arrival and on "try again"; not for an area's middle.
-  const previewKey = step === "confirm" && point && point.source !== "area" ? `${point.value.lat},${point.value.lng}#${previewNonce}` : null;
+  // Step 2: which Hood the point is in. Asked on arrival and on "try again"; not for a point that must be
+  // placed on the home first (an area's middle, or a loose GPS fix).
+  const previewKey = step === "confirm" && point && !needsBetterPoint(point.source, point.accuracyM) ? `${point.value.lat},${point.value.lng}#${previewNonce}` : null;
   useEffect(() => {
     if (!previewKey || !point) return;
     let alive = true;
@@ -150,36 +156,56 @@ export function useOnboarding() {
     setLocate({ status: "idle" });
   };
 
+  /**
+   * The phone's location, when they're at home (or ask for it from the confirm step). Never turned into
+   * an address: nothing is saved on their behalf (Step 5).
+   */
   const locateMe = () =>
     once(async () => {
+      const ticket = ++locateTicket.current;
       setProblem(null);
       setLocate({ status: "locating" });
       const position = await currentPosition();
+      if (ticket !== locateTicket.current) return;
       if (!position.ok) {
-        setLocate({ status: "failed", message: POSITION_PROBLEM[position.reason] });
+        setLocate({ status: "failed", message: AT_HOME_PROBLEM[position.reason] });
         return;
       }
       setPoint({ value: position.coords, source: "gps", accuracyM: position.accuracyM });
       setLocate({ status: "found", accuracyM: position.accuracyM });
-      // Fill the fields to check; a failed lookup only means typing them. Typed fields stay as typed.
-      const place = await reverseGeocode(user, position.coords).catch(() => null);
-      if (place) {
-        setAddress((typed) => ({
-          street: place.parts.street || typed.street,
-          area: place.parts.area || typed.area,
-          city: place.parts.city || typed.city,
-        }));
-        setErrors(null);
-      }
     });
+
+  /** The path: at home asks the phone now (any earlier point is replaced); not at home drops a GPS fix. */
+  const chooseAtHome = (home: boolean) => {
+    setAtHome(home);
+    setProblem(null);
+    setErrors((e) => (e ? { ...e, atHome: undefined } : e));
+    locateTicket.current++;
+    if (home) {
+      setPoint(null);
+      void locateMe();
+    } else {
+      setPoint((p) => (p?.source === "gps" ? null : p));
+      setLocate({ status: "idle" });
+    }
+  };
 
   /** Step 1 → 2: check the fields, find the address if there's no point yet, then show its Hood. */
   const toConfirm = () =>
     once(async () => {
       setProblem(null);
-      const found = detailsErrors(name, address);
+      const found = detailsErrors(name, address, atHome);
       setErrors(found);
       if (found) return;
+      if (atHome) {
+        // At home: the phone's location only, no address and no lookup.
+        if (point?.source !== "gps") {
+          setProblem("We need your location first. Try again, or type your address instead.");
+          return;
+        }
+        setStep("confirm");
+        return;
+      }
       if (point) {
         setStep("confirm");
         return;
@@ -241,7 +267,7 @@ export function useOnboarding() {
   const confirm = () =>
     once(async () => {
       if (!point || !preview) return;
-      const action = confirmAction(preview, point.source);
+      const action = confirmAction(preview, point.source, point.accuracyM);
       if (action.kind === "blocked") return;
       confirmedHood.current = action.kind === "join" ? action.hoodId : undefined;
       setProblem(null);
@@ -249,7 +275,7 @@ export function useOnboarding() {
       // Saved every time through here (they may have edited the address); "try again" only re-checks.
       setMilestone("saving");
       try {
-        await completeOnboarding(user, { displayName: name.trim(), address: joinAddress(address), coords: point.value });
+        await completeOnboarding(user, { displayName: name.trim(), ...(!atHome && { address: joinAddress(address) }), coords: point.value });
       } catch (err) {
         // Nothing was saved: back to the form with the reason, everything they typed intact.
         setProblem(err instanceof ApiError && err.kind === "client" ? `We couldn't save your details: ${err.message}` : errorMessage(err));
@@ -299,6 +325,7 @@ export function useOnboarding() {
   return {
     step,
     name,
+    atHome,
     address,
     point,
     locate,
@@ -315,6 +342,7 @@ export function useOnboarding() {
     editName,
     editAddress,
     forgetLocation,
+    chooseAtHome,
     placePin,
     locateMe,
     toConfirm,
