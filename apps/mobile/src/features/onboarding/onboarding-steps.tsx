@@ -1,4 +1,4 @@
-import { areaPreview, CITY_NOT_LISTED, cityNames, listedCity } from "@myhoodora/api-contract/coverage";
+import { areaPreview, citiesByState, CITY_NOT_LISTED, listedCity } from "@myhoodora/api-contract/coverage";
 import { errorMessage } from "@myhoodora/api-contract/errors";
 import { gpsTooLoose, joinAddress } from "@myhoodora/api-contract/lookups";
 import { Check, CircleAlert, Hourglass, House, Keyboard, Lock, LocateFixed, MapPin, MapPinned, Pencil, ShieldCheck, Tag, ThumbsUp, TriangleAlert } from "lucide-react-native";
@@ -134,7 +134,9 @@ function LocateStatus({ o }: { o: Onboarding }) {
 
 export function DetailsStep({ o }: { o: Onboarding }) {
   const t = useTheme();
-  const cities = cityNames(useCoverage());
+  // Grouped by state, A to Z, so people find their city under their state.
+  const groups = citiesByState(useCoverage());
+  const cities = groups.flatMap((g) => g.cities);
   const streetRef = useRef<TextInput>(null);
   const areaRef = useRef<TextInput>(null);
   const cityRef = useRef<TextInput>(null);
@@ -208,18 +210,27 @@ export function DetailsStep({ o }: { o: Onboarding }) {
             maxLength={100}
           />
           <Text variant="label">City/LGA</Text>
-          <View style={styles.chips} accessibilityLabel="City/LGA">
-            {cities.map((city) => (
-              <Chip
-                key={city}
-                label={city}
-                selected={!typingCity && listed === city}
-                onPress={() => {
-                  setNotListed(false);
-                  o.editAddress({ city });
-                }}
-              />
-            ))}
+          {groups.map((g) => (
+            <View key={g.state} style={styles.stateGroup} accessibilityLabel={`Cities in ${g.state}`}>
+              <Text variant="caption" tone="muted">
+                {g.state}
+              </Text>
+              <View style={styles.chips}>
+                {g.cities.map((city) => (
+                  <Chip
+                    key={`${g.state}|${city}`}
+                    label={city}
+                    selected={!typingCity && listed === city}
+                    onPress={() => {
+                      setNotListed(false);
+                      o.editAddress({ city });
+                    }}
+                  />
+                ))}
+              </View>
+            </View>
+          ))}
+          <View style={styles.chips}>
             <Chip
               label={CITY_NOT_LISTED}
               selected={typingCity}
@@ -580,6 +591,7 @@ const styles = StyleSheet.create({
   locateBody: { gap: 4 },
   locateActions: { flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 4, paddingTop: 2 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: -4 },
+  stateGroup: { gap: 6 },
   fieldError: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   link: { textDecorationLine: "underline" },
   addressRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderWidth: 1 },
