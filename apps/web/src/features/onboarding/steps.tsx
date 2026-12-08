@@ -6,7 +6,7 @@ import { AlertCircle, ArrowLeft, ArrowRight, Check, Hourglass, House, Info, Keyb
 import { Button } from "@myhoodora/ui/button";
 import { cn } from "@myhoodora/ui/utils";
 import { Field, fieldAria, fieldInputClass } from "@/components/shared/field";
-import { CITY_NOT_LISTED, areaPreview, cityNames, listedCity } from "@/lib/coverage";
+import { CITY_NOT_LISTED, areaPreview, citiesByState, listedCity } from "@/lib/coverage";
 import { useCoverage } from "@/lib/api/use-coverage";
 import { formatDistance } from "@/lib/format";
 import type { LocationPreview, NearbyHood } from "@/lib/api/types";
@@ -135,9 +135,12 @@ const NOT_LISTED = "__not_listed__";
  * "My city isn't listed", which reveals a text box. Either way the value is `address.city`. A city that
  * isn't listed (prefilled from a draft, the profile or a GPS lookup) shows as not listed, its text kept.
  */
-function CityField({ cities, city, onCity }: { cities: string[]; city: string; onCity: (city: string) => void }) {
+function CityField({ groups, city, onCity }: { groups: { state: string; cities: string[] }[]; city: string; onCity: (city: string) => void }) {
   const [notListed, setNotListed] = useState(false);
-  const listed = listedCity(cities, city);
+  const listed = listedCity(
+    groups.flatMap((g) => g.cities),
+    city,
+  );
   const typing = notListed || (city.trim() !== "" && !listed);
   return (
     <div className="space-y-2">
@@ -156,10 +159,15 @@ function CityField({ cities, city, onCity }: { cities: string[]; city: string; o
           <option value="" disabled>
             Choose your city
           </option>
-          {cities.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
+          {/* Grouped by state, A to Z, so people find their city under their state. */}
+          {groups.map((g) => (
+            <optgroup key={g.state} label={g.state}>
+              {g.cities.map((name) => (
+                <option key={`${g.state}|${name}`} value={name}>
+                  {name}
+                </option>
+              ))}
+            </optgroup>
           ))}
           <option value={NOT_LISTED}>{CITY_NOT_LISTED}</option>
         </select>
@@ -244,7 +252,7 @@ export function DetailsStep({ name, atHome, address, locate, pinKept, geocoding,
                     className={fieldInputClass}
                   />
                 </Field>
-                <CityField cities={cityNames(coverage.cities)} city={address.city} onCity={(city) => onAddress({ ...address, city })} />
+                <CityField groups={citiesByState(coverage.cities)} city={address.city} onCity={(city) => onAddress({ ...address, city })} />
               </div>
               {pinKept && (
                 <p className="text-xs text-muted-foreground">

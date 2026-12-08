@@ -56,7 +56,7 @@ describe("DetailsStep address fields", () => {
   it("offers the live cities and hides the text box until 'My city isn't listed'", async () => {
     await render(<Harness start={EMPTY} />);
     expect(cityBox()).toBeNull();
-    await fireEvent.press(screen.getByText("Ibadan"));
+    await fireEvent.press(screen.getByRole("button", { name: "Ibadan" }));
     expect(latest().city).toBe("Ibadan");
     expect(cityBox()).toBeNull();
 
@@ -67,9 +67,17 @@ describe("DetailsStep address fields", () => {
     expect(latest().city).toBe("Abeokuta");
 
     // Back to a listed city: the box goes away.
-    await fireEvent.press(screen.getByText("Lagos"));
+    await fireEvent.press(screen.getByRole("button", { name: "Lagos" }));
     expect(latest().city).toBe("Lagos");
     expect(cityBox()).toBeNull();
+  });
+
+  it("groups the cities under their state, states A to Z", async () => {
+    await render(<Harness start={EMPTY} />);
+    expect(screen.getByLabelText("Cities in Lagos")).toBeTruthy();
+    expect(screen.getByLabelText("Cities in Oyo")).toBeTruthy();
+    const order = screen.getAllByLabelText(/^Cities in /).map((g) => g.props.accessibilityLabel);
+    expect(order).toEqual(["Cities in Lagos", "Cities in Oyo"]);
   });
 
   it("a prefilled city that matches a listed one, in any case, selects it", async () => {

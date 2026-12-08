@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { coverageCities, type CoverageResponse } from "@myhoodora/api-contract/coverage";
-import { areaPreview, CITY_NOT_LISTED, cityNames, coverageStates, joinNames, listedCity } from "./coverage";
+import { areaPreview, citiesByState, CITY_NOT_LISTED, cityNames, coverageStates, joinNames, listedCity, NO_STATE } from "./coverage";
 
 const live: CoverageResponse = {
   total: 6,
@@ -58,3 +58,32 @@ describe("City/LGA options", () => {
     expect(CITY_NOT_LISTED).toBe("My city isn't listed");
   });
 });
+
+// The City/LGA list, grouped so people find their city under their state.
+describe("citiesByState", () => {
+  const city = (name: string, state: string | null) => ({ city: name, state, areas: [] });
+
+  it("groups by state, states A to Z, each state's cities A to Z", () => {
+    expect(citiesByState([city("Ibadan", "Oyo"), city("Lagos", "Lagos"), city("Ikorodu", "Lagos"), city("Abuja", "FCT"), city("Epe", "Lagos"), city("Ogbomoso", "Oyo")])).toEqual([
+      { state: "FCT", cities: ["Abuja"] },
+      { state: "Lagos", cities: ["Epe", "Ikorodu", "Lagos"] },
+      { state: "Oyo", cities: ["Ibadan", "Ogbomoso"] },
+    ]);
+  });
+
+  it("ignores case when sorting, and lists a city once per state", () => {
+    expect(citiesByState([city("ikeja", "Lagos"), city("Badagry", "Lagos"), city("Ikeja ", "Lagos")])).toEqual([{ state: "Lagos", cities: ["Badagry", "ikeja"] }]);
+  });
+
+  it("a city name in two states appears under each", () => {
+    expect(citiesByState([city("Surulere", "Oyo"), city("Surulere", "Lagos")]).map((g) => g.state)).toEqual(["Lagos", "Oyo"]);
+  });
+
+  it("cities with no state come last, under Other", () => {
+    expect(citiesByState([city("Somewhere", null), city("Zaria", "Kaduna"), city("Elsewhere", " ")])).toEqual([
+      { state: "Kaduna", cities: ["Zaria"] },
+      { state: NO_STATE, cities: ["Elsewhere", "Somewhere"] },
+    ]);
+  });
+});
+

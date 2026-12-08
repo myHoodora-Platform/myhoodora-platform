@@ -80,6 +80,28 @@ export function cityNames(cities: readonly CoverageCity[]): string[] {
   });
 }
 
+/** The heading for cities whose Hoods have no state set yet. Listed last. */
+export const NO_STATE = "Other";
+
+/**
+ * The City/LGA list as people pick from it: grouped by state, states A to Z, each state's cities A to Z
+ * (each once). Cities whose state isn't known come last, under NO_STATE.
+ */
+export function citiesByState(cities: readonly CoverageCity[]): { state: string; cities: string[] }[] {
+  const byState = new Map<string, Map<string, string>>();
+  for (const c of cities) {
+    const state = c.state?.trim() || NO_STATE;
+    const names = byState.get(state) ?? new Map<string, string>();
+    const key = c.city.trim().toLowerCase();
+    if (!names.has(key)) names.set(key, c.city.trim());
+    byState.set(state, names);
+  }
+  const az = (a: string, b: string) => a.localeCompare(b, "en", { sensitivity: "base" });
+  return [...byState.entries()]
+    .sort(([a], [b]) => (a === NO_STATE ? 1 : b === NO_STATE ? -1 : az(a, b)))
+    .map(([state, names]) => ({ state, cities: [...names.values()].sort(az) }));
+}
+
 /**
  * The listed name a city matches, ignoring case and spaces at the ends, or undefined. A prefilled city
  * (a draft, a saved profile, a GPS lookup) that isn't listed shows as "My city isn't listed", text kept.
