@@ -14,4 +14,6 @@ export interface PushData {
   type: string;
   kind?: string;
   subjectId?: string;
+  /** Sent back with `POST /push/opened { id }` when the push is tapped. Missing from older APIs. */
+  pushId?: string;
 }

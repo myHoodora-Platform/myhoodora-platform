@@ -17,8 +17,12 @@ export interface AppConfig {
   updates?: Record<AppPlatform, AppVersionRule>;
   /** The festive season on now or starting within a day (contract §41). Missing from older APIs. */
   season?: import("./seasons").Season | null;
+  /** The festive campaign's banner while it's on (contract §53). Missing from older APIs. */
+  campaign?: import("./campaigns").CampaignBanner | null;
   /** "Get the app" prompts on the mobile website (contract §43). Missing from older APIs: treat as on. */
   appPrompts?: AppPrompts;
+  /** Emails an admin has switched on (contract §58). Missing from older APIs: treat as off. */
+  emails?: { digest: boolean };
 }
 
 /** Admin → Settings → Platform → App prompts. */

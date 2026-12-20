@@ -11,6 +11,15 @@
     "./hood-content": "./src/hood-content.ts",
     "./invites": "./src/invites.ts",
     "./seasons": "./src/seasons.ts",
+    "./achievements": "./src/achievements.ts",
+    "./campaign-art": "./src/campaign-art.ts",
+    "./campaigns": "./src/campaigns.ts",
+    "./greetings": "./src/greetings.ts",
+    "./rewards": "./src/rewards.ts",
+    "./activity": "./src/activity.ts",
+    "./analytics": "./src/analytics.ts",
+    "./flags": "./src/flags.ts",
+    "./news-emails": "./src/news-emails.ts",
     "./engagement": "./src/engagement.ts",
     "./errors": "./src/errors.ts",
     "./lookups": "./src/lookups.ts",
@@ -28,7 +37,8 @@
     "./legal": "./src/legal.ts",
     "./api-version": "./src/api-version.ts",
     "./app-config": "./src/app-config.ts",
-    "./oauth": "./src/oauth.ts"
+    "./oauth": "./src/oauth.ts",
+    "./links": "./src/links.ts"
   },
   "scripts": {
     "lint": "eslint .",
