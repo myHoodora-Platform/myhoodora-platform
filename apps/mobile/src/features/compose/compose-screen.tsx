@@ -23,6 +23,8 @@ import { TextField } from "@/shared/ui/text-field";
 import { useToast } from "@/shared/ui/toast";
 import { ALERT_KINDS, AUDIENCES, audienceFor, blankDraft, COMPOSE_KINDS, draftErrors, kindFromParam, MESSAGE_MAX, newClientId, toNewPost, type Draft, type DraftErrors } from "./compose-rules";
 import { EventFields, PlaceRow, PollFields } from "./compose-extras";
+import { siteName, useLinkPreview } from "./use-link-preview";
+import { LinkPreviewCard, LinkPreviewLoading } from "@/shared/ui/link-preview-card";
 import { useHoodArea } from "@/features/alerts/alerts-data";
 import { PlacePicker } from "@/features/alerts/place-picker";
 import { signal } from "@/features/feedback/engagement";
@@ -33,6 +35,16 @@ const POSTED: Partial<Record<Draft["category"], string>> = {
   alert: "Alert posted to your neighbours.",
   event: "Event posted. Neighbours can say they're going.",
   poll: "Poll posted. Votes are anonymous.",
+};
+const POSTED_TO: Record<ReturnType<typeof audienceFor>, string> = {
+  neighbourhood: "Posted to your neighbourhood.",
+  nearby: "Posted to your neighbourhood and nearby.",
+  anyone: "Posted. Anyone can read it.",
+};
+const SEEN_BY: Record<ReturnType<typeof audienceFor>, string> = {
+  neighbourhood: "Visible to your neighbourhood",
+  nearby: "Visible to your neighbourhood and nearby",
+  anyone: "Visible to anyone",
 };
 const REASON_TEXT: Record<string, string> = {
   insult: "It may come across as an insult.",
@@ -61,6 +73,8 @@ export function ComposeScreen({ kind: startKind, text: startText }: { kind?: str
   const kinds = useRef<ScrollView>(null);
   // Up to 10 photos per post (contract §20).
   const photos = usePhotoUploads("post", 10);
+  // Posts with photos or a poll don't get a link card (as on the web and in the API).
+  const linkCard = useLinkPreview(user, draft.message, draft.category !== "poll" && photos.items.length === 0);
   const kind = COMPOSE_KINDS.find((k) => k.id === draft.category) ?? COMPOSE_KINDS[0]!;
   // For an alert's place: the neighbourhood on the map.
   const { area } = useHoodArea(hasHood(profile) ? profile.neighborhoodId : undefined);
@@ -85,12 +99,12 @@ export function ComposeScreen({ kind: startKind, text: startText }: { kind?: str
   const send = async () => {
     setBusy(true);
     try {
-      const created = await createPost(user, hoodId, { ...toNewPost(draft, clientId), ...(photos.urls.length && { mediaUrls: photos.urls }) });
+      const created = await createPost(user, hoodId, { ...toNewPost(draft, clientId), ...(photos.urls.length && { mediaUrls: photos.urls }), ...(linkCard.removed && { linkPreview: false as const }) });
       liveStore.markOwnPost(created._id);
       // Counts toward feedback prompts and the store review ("after your 5th post").
       signal(user, draft.category === "recommendation" ? "recommendation_posted" : "post_created", created._id);
       await client.invalidateQueries({ queryKey: feedKeys.all });
-      toast(POSTED[draft.category] ?? "Posted to your neighbourhood.");
+      toast(POSTED[draft.category] ?? POSTED_TO[audienceFor(draft)]);
       close();
     } catch (err) {
       // 403 says why (e.g. confirm your email first); everything else in the shared wording.
@@ -141,10 +155,10 @@ export function ComposeScreen({ kind: startKind, text: startText }: { kind?: str
           {problem ? <InlineAlert>{problem}</InlineAlert> : null}
           <View style={styles.author}>
             <Avatar name={profile.displayName} photoURL={profile.photoURL} size={40} />
-            <View>
+            <View style={styles.authorText}>
               <Text variant="label">{profile.displayName ?? "You"}</Text>
               <Text variant="caption" tone="muted">
-                Visible to your neighbourhood
+                {SEEN_BY[audienceFor(draft)]}
               </Text>
             </View>
           </View>
@@ -197,6 +211,11 @@ export function ComposeScreen({ kind: startKind, text: startText }: { kind?: str
             textAlignVertical="top"
           />
           {errors?.message ? <InlineAlert>{errors.message}</InlineAlert> : null}
+          {linkCard.preview ? (
+            <LinkPreviewCard preview={linkCard.preview} onRemove={linkCard.remove} />
+          ) : linkCard.loading && linkCard.link ? (
+            <LinkPreviewLoading site={siteName(linkCard.link)} />
+          ) : null}
           {draft.category === "poll" ? <PollFields draft={draft} errors={errors} edit={edit} /> : null}
           <PhotoStrip uploads={photos} />
           {draft.category === "alert" ? (
@@ -239,6 +258,7 @@ const styles = StyleSheet.create({
   close: { width: MIN_TOUCH, height: MIN_TOUCH, alignItems: "center", justifyContent: "center" },
   post: { minHeight: 40, paddingVertical: 6, paddingHorizontal: 20, borderRadius: 999 },
   content: { padding: 16, gap: 14 },
+  authorText: { flex: 1 },
   author: { flexDirection: "row", alignItems: "center", gap: 10 },
   chipRow: { marginHorizontal: -16 },
   chips: { gap: 8, paddingHorizontal: 16 },
