@@ -1,5 +1,6 @@
 import { errorMessage } from "@myhoodora/api-contract/errors";
-import { channelPrefs, NOTIFICATION_CATEGORIES, type Preferences } from "@myhoodora/api-contract/settings";
+import { NEWS_EMAILS_DETAIL, NEWS_EMAILS_LABEL } from "@myhoodora/api-contract/news-emails";
+import { channelPrefs, DIGEST_DESCRIPTION, NOTIFICATION_CATEGORIES, type Preferences } from "@myhoodora/api-contract/settings";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
@@ -7,6 +8,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { setAnalyticsConsent, useAnalyticsConsent } from "@/core/analytics/analytics";
 import { useSignedInUser } from "@/core/auth/auth-provider";
 import { feedKeys } from "@/features/feed/feed-api";
+import { useNewsEmails } from "@/features/news-emails/news-emails-api";
 import { useTheme } from "@/shared/theme/theme";
 import { AppScreen, useScreenInsets } from "@/shared/ui/app-screen";
 import { Avatar } from "@/shared/ui/avatar";
@@ -16,7 +18,7 @@ import { Skeleton } from "@/shared/ui/skeleton";
 import { ErrorState } from "@/shared/ui/states";
 import { Text } from "@/shared/ui/text";
 import { useToast } from "@/shared/ui/toast";
-import { accountKeys, listBlocks, unblockUser } from "./account-api";
+import { accountKeys, getAppConfig, listBlocks, unblockUser } from "./account-api";
 import { blockedNames, forgetBlocked } from "./blocked-names";
 import { usePreferences } from "./use-preferences";
 
@@ -49,8 +51,14 @@ function PreferencesBody({ children }: { children: (prefs: Preferences, change: 
   );
 }
 
-/** `/settings/notifications`: what reaches you, by push and by email. */
+/** Only the categories that really send an email. */
+const EMAIL_CATEGORIES = NOTIFICATION_CATEGORIES.filter((c) => c.email);
+
+/** `/settings/notifications`: what reaches you, by push and by email. Only switches that change something. */
 export function NotificationSettingsScreen() {
+  // Offered only while an admin has the digest switched on (app config `emails.digest`).
+  const config = useQuery({ queryKey: accountKeys.appConfig, queryFn: getAppConfig, staleTime: 60 * 60 * 1000 });
+  const digestOn = config.data?.emails?.digest ?? false;
   return (
     <PreferencesPage title="Notifications">
       {(prefs, change) => (
@@ -61,34 +69,52 @@ export function NotificationSettingsScreen() {
                 key={c.id}
                 label={c.label}
                 description={c.description}
-                value={c.id === "urgent_alerts" ? true : channelPrefs(prefs, c.id).push}
-                disabled={c.id === "urgent_alerts"}
+                value={c.pushLocked ? true : channelPrefs(prefs, c.id).push}
+                disabled={c.pushLocked}
                 onChange={(push) => change({ notifications: { [c.id]: { push } } })}
               />
             ))}
           </SettingsGroup>
-          <SettingsGroup title="Email">
-            {NOTIFICATION_CATEGORIES.filter((c) => !c.pushOnly).map((c) => (
-              <SettingsSwitch key={c.id} label={c.label} value={channelPrefs(prefs, c.id).email} onChange={(email) => change({ notifications: { [c.id]: { email } } })} />
-            ))}
-          </SettingsGroup>
-          <SettingsGroup title="Neighbourhood digest" footer="A summary email of what happened nearby.">
-            <View style={styles.choice}>
-              <Segmented
-                label="Digest"
-                value={prefs.digest}
-                onChange={(digest) => change({ digest })}
-                options={[
-                  { id: "daily", label: "Daily" },
-                  { id: "weekly", label: "Weekly" },
-                  { id: "off", label: "Off" },
-                ]}
-              />
-            </View>
+          {EMAIL_CATEGORIES.length > 0 && (
+            <SettingsGroup title="Email">
+              {EMAIL_CATEGORIES.map((c) => (
+                <SettingsSwitch key={c.id} label={c.label} description={c.emailDescription ?? c.description} value={channelPrefs(prefs, c.id).email} onChange={(email) => change({ notifications: { [c.id]: { email } } })} />
+              ))}
+            </SettingsGroup>
+          )}
+          <NewsEmailsGroup />
+          <SettingsGroup title="Neighbourhood digest" footer={DIGEST_DESCRIPTION}>
+            {digestOn ? (
+              <View style={styles.choice}>
+                <Segmented
+                  label="Digest"
+                  value={prefs.digest}
+                  onChange={(digest) => change({ digest })}
+                  options={[
+                    { id: "daily", label: "Daily" },
+                    { id: "weekly", label: "Weekly" },
+                    { id: "off", label: "Off" },
+                  ]}
+                />
+              </View>
+            ) : (
+              <SettingsRow label="Daily or weekly summary" value="Coming soon" />
+            )}
           </SettingsGroup>
         </>
       )}
     </PreferencesPage>
+  );
+}
+
+/** Emails from myHoodora itself, apart from the ones about your own activity. */
+function NewsEmailsGroup() {
+  const { state, saving, set } = useNewsEmails("settings");
+  if (!state) return null;
+  return (
+    <SettingsGroup title="From myHoodora">
+      <SettingsSwitch label={NEWS_EMAILS_LABEL} description={state.canTurnOn || state.on ? NEWS_EMAILS_DETAIL : "Confirm your email address first, then you can turn this on."} value={state.on} disabled={saving || (!state.on && !state.canTurnOn)} onChange={set} />
+    </SettingsGroup>
   );
 }
 
@@ -131,8 +157,8 @@ export function PrivacySettingsScreen() {
 function AnalyticsGroup() {
   const { loaded, consent } = useAnalyticsConsent();
   return (
-    <SettingsGroup footer="Shares which features you use, never your name or posts.">
-      <SettingsSwitch label="Help improve myHoodora" value={consent?.choice === "granted"} disabled={!loaded} onChange={(on) => void setAnalyticsConsent(on ? "granted" : "denied")} />
+    <SettingsGroup footer="Shares which screens you open and how long you stay, never your name or posts.">
+      <SettingsSwitch label="Help improve myHoodora" value={consent?.choice === "granted"} disabled={!loaded} onChange={(on) => void setAnalyticsConsent(on ? "granted" : "denied", "settings")} />
     </SettingsGroup>
   );
 }

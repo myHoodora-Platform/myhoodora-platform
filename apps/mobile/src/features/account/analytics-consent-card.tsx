@@ -46,14 +46,14 @@ export function AnalyticsConsentCard() {
     <View style={[styles.card, { backgroundColor: t.colors.card, borderColor: t.colors.border }]}>
       <Text variant="label">Help improve myHoodora?</Text>
       <Text variant="caption" tone="muted">
-        Share which features you use, never your name or posts.{" "}
+        Share which screens you open and how long you stay, never your name or posts.{" "}
         <Text variant="caption" tone="primary" onPress={() => void openWeb("/privacy#how-we-use-it")} accessibilityRole="link">
           Learn more
         </Text>
       </Text>
       <View style={styles.actions}>
-        <Button label="No thanks" variant="secondary" onPress={() => void setAnalyticsConsent("denied")} style={styles.action} />
-        <Button label="Yes, I'll help" variant="secondary" onPress={() => void setAnalyticsConsent("granted")} style={styles.action} />
+        <Button label="No thanks" variant="secondary" onPress={() => void setAnalyticsConsent("denied", "card")} style={styles.action} />
+        <Button label="Yes, I'll help" variant="secondary" onPress={() => void setAnalyticsConsent("granted", "card")} style={styles.action} />
       </View>
     </View>
   );

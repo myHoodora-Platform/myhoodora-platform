@@ -7,7 +7,9 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { initAnalytics, trackScreen } from "@/core/analytics/analytics";
+import { connectOwnAnalytics, initAnalytics, trackScreen, trackTouch } from "@/core/analytics/analytics";
+import { apiFetch } from "@/core/api/client";
+import { firebaseAuth } from "@/core/firebase/auth";
 import { createQueryClient, wireQueryEnvironment } from "@/core/api/query-client";
 import { AuthProvider, useAuth } from "@/core/auth/auth-provider";
 import { configResult } from "@/core/config/env";
@@ -43,6 +45,23 @@ function RootNavigator() {
   const settled = phase !== "bootstrapping" && phase !== "profileLoading";
   const segments = useSegments();
   const screen = segments.join("/");
+
+  // Our own analytics (§59) send through the signed-in API client, under the same yes.
+  useEffect(
+    () =>
+      connectOwnAnalytics({
+        uid: () => firebaseAuth().currentUser?.uid ?? null,
+        send: (events) => {
+          const user = firebaseAuth().currentUser;
+          return user ? apiFetch(user, "/analytics/events", { method: "POST", json: { events } }) : Promise.resolve();
+        },
+        logConsent: (body) => {
+          const user = firebaseAuth().currentUser;
+          return user ? apiFetch(user, "/analytics/consent", { method: "POST", json: body }) : Promise.resolve();
+        },
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (settled) trackScreen(screen.split("/"));
@@ -134,7 +153,8 @@ function App() {
   if (!configResult.ok) return <ConfigProblem problems={configResult.problems} />;
 
   return (
-    <GestureHandlerRootView style={styles.root}>
+    // Every touch passes here first; trackTouch keeps its position only, and only after a yes.
+    <GestureHandlerRootView style={styles.root} onTouchStart={(e) => trackTouch(e.nativeEvent.pageX, e.nativeEvent.pageY, e.nativeEvent.timestamp)}>
     {/* Long forms keep the field being typed in above the keyboard (KeyboardAwareScrollView). */}
     <KeyboardProvider>
     <SafeAreaProvider>
