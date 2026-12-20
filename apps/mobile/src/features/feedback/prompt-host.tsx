@@ -7,6 +7,7 @@ import Animated, { FadeIn, ZoomIn } from "react-native-reanimated";
 import { useSignedInUser } from "@/core/auth/auth-provider";
 import { useTheme } from "@/shared/theme/theme";
 import { BottomSheet } from "@/shared/ui/bottom-sheet";
+import { useGreetingOpen } from "@/features/greetings/greeting-open";
 import { signal } from "./engagement";
 import { markDismissed, markShown } from "./feedback-api";
 import { PromptBody } from "./prompt-body";
@@ -20,6 +21,7 @@ import { promptStore, useCurrentPrompt } from "./prompt-store";
 export function PromptHost() {
   const user = useSignedInUser();
   const prompt = useCurrentPrompt();
+  const greeting = useGreetingOpen();
 
   // On launch, and each time the app comes back after a while.
   useEffect(() => {
@@ -32,7 +34,8 @@ export function PromptHost() {
     return () => sub.remove();
   }, [user]);
 
-  if (!prompt || prompt.layout === "feed") return null;
+  // One pop-up at a time: it waits for a greeting to be closed.
+  if (!prompt || prompt.layout === "feed" || greeting) return null;
   return <PromptOverlay key={prompt._id} prompt={prompt} />;
 }
 

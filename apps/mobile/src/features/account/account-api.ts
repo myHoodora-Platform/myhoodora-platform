@@ -108,3 +108,10 @@ export function leaveSecondaryHood(user: User, hoodId: string): Promise<void> {
 export function searchNeighbours(user: User, q: string): Promise<PublicProfile[]> {
   return apiFetch<PublicProfile[]>(user, `/users/search?q=${encodeURIComponent(q)}`);
 }
+
+export const NEIGHBOURS_PAGE = 50;
+
+/** Everyone in your Hood you can message, A to Z, a page at a time. */
+export function listNeighbours(user: User, skip: number): Promise<PublicProfile[]> {
+  return apiFetch<PublicProfile[]>(user, `/users/search?messageable=true&limit=${NEIGHBOURS_PAGE}&skip=${skip}`);
+}

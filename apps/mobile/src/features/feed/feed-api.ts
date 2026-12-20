@@ -2,6 +2,7 @@ import type { ConversationStarter } from "@myhoodora/api-contract/hood-content";
 import type { User } from "@firebase/auth";
 import { ApiError } from "@myhoodora/api-contract/errors";
 import type { AdEventInput, FeedAd, FeedPage } from "@myhoodora/api-contract/ads";
+import type { LinkPreview } from "@myhoodora/api-contract/links";
 import type { AlertCategory, AlertPlace, ApiPost, Comment, CommentSort, PostCategory, PostVisibility, ReactionType, ReportReason } from "@myhoodora/api-contract/types";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/core/api/client";
@@ -176,6 +177,8 @@ export interface NewPost {
   mediaUrls?: string[];
   /** One per draft: if the request is retried after a lost response, the API returns the same post. */
   clientId: string;
+  /** false: the author removed the first link's preview card before posting. */
+  linkPreview?: false;
 }
 
 /** `POST /posts` with the first-class fields (contract §1). */
@@ -265,6 +268,16 @@ export function recordShare(user: User, postId: string): Promise<{ shareCount: n
 /** The author changes the text; returns the post. */
 export function editPost(user: User, postId: string, message: string): Promise<ApiPost> {
   return apiFetch(user, `/posts/${postId}`, { method: "PATCH", json: { message } });
+}
+
+/** `GET /links/preview?url=`: the card a link will get on a post, or null (none, or a blocked site). */
+export async function getLinkPreview(user: User, url: string): Promise<LinkPreview | null> {
+  return (await apiFetch<{ preview: LinkPreview | null }>(user, `/links/preview?url=${encodeURIComponent(url)}`)).preview;
+}
+
+/** `PATCH /posts/:id { linkPreview }`: the author removes their post's link card (false) or brings it back. */
+export function setPostLinkPreview(user: User, postId: string, on: boolean): Promise<ApiPost> {
+  return apiFetch(user, `/posts/${postId}`, { method: "PATCH", json: { linkPreview: on } });
 }
 
 /** `GET /hood-content/starters`: conversation starters filled in for the viewer's Hood (contract §37). */

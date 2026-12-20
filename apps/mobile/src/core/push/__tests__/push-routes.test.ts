@@ -18,6 +18,10 @@ describe("where a tapped push goes", () => {
     expect(routeForHref("/alerts")).toBe("/alerts");
   });
 
+  it("feedback questions, invites and the festive campaign open their own screens", () => {
+    for (const href of ["/feedback/66f1c0ffee", "/invite", "/festive"]) expect(routeForHref(href)).toBe(href);
+  });
+
   it("drops a query or fragment", () => {
     expect(routeForHref("/p/abc?comment=1#c2")).toBe("/p/abc");
   });

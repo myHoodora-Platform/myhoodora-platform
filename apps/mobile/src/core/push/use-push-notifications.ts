@@ -4,6 +4,7 @@ import * as Notifications from "expo-notifications";
 import { type Href } from "expo-router";
 import { useRouter } from "@/core/navigation/use-router";
 import { useEffect, useRef } from "react";
+import { apiFetch } from "@/core/api/client";
 import { useAuth } from "@/core/auth/auth-provider";
 import { reportError } from "@/core/monitoring/monitoring";
 import { registerPush } from "./push";
@@ -54,9 +55,11 @@ export function usePushNotifications() {
     if (handledResponse.current === id) return;
     handledResponse.current = id;
     const data = lastResponse.notification.request.content.data as Partial<PushData> | undefined;
+    // Counts the tap for the admin's figures. Never in the way of opening the screen.
+    if (user && data?.pushId) void apiFetch(user, "/push/opened", { method: "POST", json: { id: data.pushId } }).catch(() => undefined);
     const route = routeForHref(data?.href);
     // The notifications list is one screen: go back to it rather than stacking another copy.
     if (route === "/notifications") router.navigate(route as Href);
     else router.push(route as Href);
-  }, [phase, lastResponse, router]);
+  }, [phase, user, lastResponse, router]);
 }

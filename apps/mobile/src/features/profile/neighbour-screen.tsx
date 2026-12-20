@@ -32,6 +32,7 @@ import { EmptyState } from "@/shared/ui/states";
 import { Text } from "@/shared/ui/text";
 import { useToast } from "@/shared/ui/toast";
 import { firstName } from "@/shared/utils/format";
+import { AchievementsRow } from "./achievement-badge";
 import { NeighbourCard } from "./neighbour-card";
 import { useMessageNeighbour } from "./use-message-neighbour";
 import { showDialog } from "@/shared/ui/dialog";
@@ -178,6 +179,7 @@ export function NeighbourScreen({ uid }: { uid: string }) {
         loading={message.busy}
         onPress={() => void message.open(uid)}
       />
+      <AchievementsRow achievements={profile.data.achievements} />
       <Segmented<Tab>
         label="Show"
         value={tab}

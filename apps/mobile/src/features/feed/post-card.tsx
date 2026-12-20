@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { useSignedInUser } from "@/core/auth/auth-provider";
 import { useRouter } from "@/core/navigation/use-router";
 import { useTheme } from "@/shared/theme/theme";
+import { LinkPreviewCard } from "@/shared/ui/link-preview-card";
 import { ProfilePreview } from "@/features/profile/profile-preview";
 import { useOpenProfile } from "@/features/profile/use-open-profile";
 import { feedKeys, listThread, nextOffset } from "./feed-api";
@@ -55,6 +56,7 @@ export const PostCard = memo(function PostCard({ post, onComments }: { post: Api
         </Pressable>
       ) : null}
       <PostExtras post={post} />
+      {post.linkPreview && !post.mediaUrls.length ? <LinkPreviewCard preview={post.linkPreview} style={styles.link} /> : null}
       {post.mediaUrls.length ? <MediaGrid urls={post.mediaUrls} aspects={post.mediaAspects} recyclingKey={post._id} /> : null}
       <PostCounts post={post} onComments={comments} />
       <PostActionBar post={post} onComment={comments} />
@@ -69,4 +71,5 @@ const styles = StyleSheet.create({
   headerEnd: { flexDirection: "row", alignItems: "center", gap: 4 },
   body: { paddingHorizontal: 16, gap: 6 },
   text: { fontSize: 16, lineHeight: 23 },
+  link: { paddingHorizontal: 16 },
 });

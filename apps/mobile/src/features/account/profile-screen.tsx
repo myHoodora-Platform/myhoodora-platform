@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useAuth, useSignedInUser } from "@/core/auth/auth-provider";
 import { hasHood } from "@/core/auth/session-phase";
+import { AchievementsRow } from "@/features/profile/achievement-badge";
 import { useMyBadge } from "@/features/invites/use-my-badge";
 import { ListingCard } from "@/features/listings/listing-card";
 import { listBySeller, listingKeys } from "@/features/listings/listings-api";
@@ -127,6 +128,8 @@ function ProfileContent() {
         )}
         <Button label="Edit profile" variant="secondary" onPress={edit} style={styles.editButton} />
       </View>
+
+      <AchievementsRow achievements={pub.data?.achievements} />
 
       <SettingsGroup>
         <SettingsRow Icon={Bookmark} label="Saved posts" description="Posts you saved to come back to" onPress={() => router.push("/saved")} />

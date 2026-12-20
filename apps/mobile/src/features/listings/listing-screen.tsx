@@ -17,6 +17,7 @@ import { InlineAlert } from "@/shared/ui/inline-alert";
 import { PhotoPager } from "@/shared/ui/photo-pager";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { ErrorState } from "@/shared/ui/states";
+import { LinkedParts } from "@/shared/ui/linked-text";
 import { Text } from "@/shared/ui/text";
 import { firstName, formatNaira } from "@/shared/utils/format";
 import { shareLink } from "@/shared/utils/share";
@@ -175,7 +176,11 @@ export function ListingScreen({ id }: { id: string }) {
               </View>
             </View>
           ) : null}
-          {l.description ? <Text style={styles.description}>{l.description}</Text> : null}
+          {l.description ? (
+            <Text style={styles.description} selectable>
+              <LinkedParts text={l.description} />
+            </Text>
+          ) : null}
           <View style={styles.tags}>
             <View style={[styles.tag, { backgroundColor: tint(t.colors.primary) }]}>
               <Text variant="caption" tone="primary">

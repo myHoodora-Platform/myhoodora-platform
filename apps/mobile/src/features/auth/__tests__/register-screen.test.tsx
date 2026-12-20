@@ -9,6 +9,10 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ canGoBack: () => true, back: jest.fn(), replace: jest.fn() }),
 }));
 
+// The campaign, from app-config: off unless a test switches it on.
+const mockCampaign = { current: null as null | { key: string; chapter: "hoodmas" | "goals"; title: string; tagline: string; endsAt: string; prize: null } };
+jest.mock("@/features/campaign/campaign-api", () => ({ useCampaignBanner: () => mockCampaign.current }));
+
 // The real sheet is a WebView of the website; here its "I agree" stands for having read both to the end.
 jest.mock("@/features/legal/policy-review-modal", () => {
   const { Pressable, Text } = jest.requireActual("react-native");
