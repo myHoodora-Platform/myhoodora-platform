@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { MongooseModule } from "@nestjs/mongoose";
 import { HoodsModule } from "../hoods/hoods.module";
+import { LinksModule } from "../links/links.module";
 import { EngagementService } from "./engagement.service";
 import { EventRemindersService } from "./event-reminders.service";
 import { PostsController } from "./posts.controller";
@@ -20,6 +21,7 @@ import { FeedPost, PollVote, PollVoteSchema, PostFollow, PostFollowSchema, PostS
       { name: PostShare.name, schema: PostShareSchema },
     ]),
     HoodsModule,
+    LinksModule,
   ],
   controllers: [PostsController],
   providers: [PostsService, EngagementService, EventRemindersService, PostActionsService],

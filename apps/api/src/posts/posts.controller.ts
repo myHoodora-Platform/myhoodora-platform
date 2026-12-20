@@ -59,7 +59,7 @@ export class PostsController {
   }
 
   @Patch(":id")
-  @ApiOperation({ summary: "Edit your post's text (shown as edited) → post" })
+  @ApiOperation({ summary: "Edit your post's text (shown as edited), narrow who sees it, or remove or restore its link card → post" })
   @Can("content.create")
   @Throttle({ medium: { limit: 20, ttl: 60_000 } })
   @ApiOkResponse()

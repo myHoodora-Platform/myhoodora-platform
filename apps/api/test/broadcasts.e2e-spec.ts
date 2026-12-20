@@ -55,8 +55,46 @@ describe("Admin broadcasts: delivered in batches, after the request", () => {
     expect(inbox[0]).toMatchObject({ type: "system" });
   });
 
+  it("a long message reaches the list whole, and the push shortened (H-1: over 280 characters used to vanish while reading as sent)", async () => {
+    await t.http.put("/api/push/devices").set(t.auth("ada")).send({ token: "ada-long", platform: "android" }).expect(204);
+    const body = `Water is back on our street. ${"Please report leaks to your Hood Lead. ".repeat(40)}`.slice(0, 1000).trimEnd();
+    const { id } = (await send("boss", { title: "A long one", body, audience: { type: "user", uids: ["ada"] }, href: "/events" }).expect(201)).body;
+    expect(await settled(id)).toMatchObject({ status: "sent", delivered: 1 });
+    const mine = ((await t.http.get("/api/notifications").set(t.auth("ada")).expect(200)).body as { _id: string; title: string; body: string; href: string }[]).find((n) => n.title === "A long one")!;
+    expect(mine).toMatchObject({ body, href: "/events" });
+
+    await t.pushSettled();
+    const push = t.pushProvider.outbox.find((m) => m.title === "A long one")!;
+    expect(push.body!.length).toBe(280);
+    expect(push.data).toMatchObject({ href: "/events" });
+
+    // What staff see: read in the app, and tapped from the push (once, however often it's tapped).
+    await t.http.post(`/api/notifications/${mine._id}/read`).set(t.auth("ada"));
+    for (let i = 0; i < 2; i++) await t.http.post("/api/push/opened").set(t.auth("ada")).send({ id: push.data!.pushId }).expect(204);
+    await t.http.post("/api/push/opened").set(t.auth("ada")).send({ id: "000000000000000000000000" }).expect(204);
+    await t.http.post("/api/push/opened").set(t.auth("ada")).send({ id: "nope" }).expect(400);
+    expect((await list()).find((b) => b.id === id)).toMatchObject({ channels: ["app"], href: "/events", push: { devices: 1, opened: 1 }, email: null });
+  });
+
+  it("a row the database refuses fails the broadcast instead of passing for delivered", async () => {
+    const quiet = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(
+      t.app.get(NotificationsService).notifyBulk({ uids: ["ada"], type: "nonsense" as never, title: "x", href: "/", dedupeKey: (u) => `bad:${u}` }),
+    ).rejects.toThrow();
+    quiet.mockRestore();
+  });
+
+  it("'Not verified yet' reaches people who signed up and stopped, and only admins may send it", async () => {
+    await t.user("halfway", { verificationStatus: "unverified" });
+    const body = { title: "Nearly there", body: "Add your address to meet your neighbours.", audience: { type: "unverified" } };
+    await send("mod1", body).expect(403);
+    const { id } = (await send("boss", body).expect(201)).body;
+    expect(await settled(id)).toMatchObject({ delivered: 1, audienceLabel: "Not verified yet" });
+    expect(await notifications().countDocuments({ uid: "halfway" })).toBe(1);
+  });
+
   it("running delivery again (a restart mid-send) notifies nobody twice", async () => {
-    const [latest] = await list();
+    const latest = (await list()).find((b) => b.reach === CROWD);
     await t.app.get(BroadcastsService).deliver(latest!.id);
     await t.model("Broadcast").updateOne({ _id: latest!.id }, { $set: { status: "sending" } });
     await t.app.get(BroadcastsService).deliver(latest!.id);
@@ -69,7 +107,7 @@ describe("Admin broadcasts: delivered in batches, after the request", () => {
     const first = await send("boss", body).expect(201);
     await send("boss", body).expect(409);
     await settled(first.body.id);
-    expect(await notifications().countDocuments({ uid: "ada", dedupeKey: { $regex: "^broadcast:" } })).toBe(1);
+    expect(await notifications().countDocuments({ uid: "ada", title: "Estate AGM" })).toBe(1);
     // A different message, or the same one from someone else, is a new broadcast.
     await send("boss", { ...body, title: "Estate AGM moved" }).expect(201);
     await send("boss2", body).expect(201);

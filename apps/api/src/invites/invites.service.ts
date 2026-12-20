@@ -90,6 +90,24 @@ export class InvitesService {
   }
 
   /** One-way, salted: equal inputs match, but the device id or address can't be read back. */
+  /** The same salted one-way hash invites keep, for other checks of "one person, many accounts" (rewards). */
+  fingerprint(kind: "device" | "ip", value: string | undefined): string | undefined {
+    if (kind === "device" && value && !DEVICE_ID.test(value)) return undefined;
+    return this.hash(kind, value);
+  }
+
+  /** Why this person's invites look like one person, as invitee or inviter, if they do (not yet reviewed). */
+  async flagReasonsFor(uid: string): Promise<string[]> {
+    const me = await this.users.findOne({ uid }).select({ invitedBy: 1 }).lean<Row>().exec();
+    const groups = await this.flags({ inviterUids: [uid, ...(me?.invitedBy?.uid ? [me.invitedBy.uid] : [])] });
+    const reasons = new Set<string>();
+    for (const g of groups) {
+      if (g.inviter.uid === uid) g.reasons.forEach((r) => reasons.add(r));
+      for (const i of g.invitees) if (i.uid === uid) i.reasons.forEach((r) => reasons.add(r));
+    }
+    return [...reasons];
+  }
+
   private hash(kind: "device" | "ip", value: string | undefined): string | undefined {
     if (!value) return undefined;
     const salt = process.env.INVITE_HASH_SALT || this.appUrl;
@@ -216,9 +234,9 @@ export class InvitesService {
 
   // ── Staff ─────────────────────────────────────────────────────────────────
 
-  /** Top inviters and Hoods. `from`: invites made since (default: the challenge start). */
-  async leaderboard(q: { from?: string; hoodId?: string; limit?: number }): Promise<InviteLeaderboard> {
-    const match: PipelineStage.Match["$match"] = { "invitedBy.uid": { $type: "string" }, purgedAt: null, ...(q.from && { "invitedBy.at": { $gte: new Date(q.from) } }) };
+  /** Top inviters and Hoods. `from`, `to`: invites made between (a campaign's dates). */
+  async leaderboard(q: { from?: string; to?: string; hoodId?: string; limit?: number }): Promise<InviteLeaderboard> {
+    const match: PipelineStage.Match["$match"] = { "invitedBy.uid": { $type: "string" }, purgedAt: null, ...((q.from || q.to) && { "invitedBy.at": { ...(q.from && { $gte: new Date(q.from) }), ...(q.to && { $lt: new Date(q.to) }) } }) };
     const byInviter: PipelineStage[] = [
       { $match: match },
       { $group: { _id: "$invitedBy.uid", joined: { $sum: 1 }, verified: { $sum: { $cond: [COUNTS, 1, 0] } } } },
@@ -250,7 +268,7 @@ export class InvitesService {
   }
 
   /** The leaderboard as CSV, for the offline team. */
-  async leaderboardCsv(q: { from?: string; hoodId?: string }): Promise<string> {
+  async leaderboardCsv(q: { from?: string; to?: string; hoodId?: string }): Promise<string> {
     const board = await this.leaderboard({ ...q, limit: 1000 });
     const cell = (v: unknown) => {
       const s = String(v ?? "");

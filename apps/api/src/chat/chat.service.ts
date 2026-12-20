@@ -1,4 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, HttpException, HttpStatus, Injectable, NotFoundException, OnModuleInit } from "@nestjs/common";
+import { JobsService } from "../jobs/jobs.service";
+import { MESSAGE_EMAIL_JOB, messageEmailJob } from "../nudges/nudge-jobs";
 import { InjectConnection, InjectModel } from "@nestjs/mongoose";
 import { Connection, Model, Types, type QueryFilter } from "mongoose";
 import { ListingsService } from "../listings/listings.service";
@@ -123,6 +125,7 @@ export class ChatService implements OnModuleInit {
     private readonly realtime: RealtimeService,
     private readonly accounts: AccountLifecycle,
     private readonly storage: StorageService,
+    private readonly jobs: JobsService,
   ) {}
 
   /** Reports use targetType "message" with the conversation id (contract §5). */
@@ -580,6 +583,11 @@ export class ChatService implements OnModuleInit {
       category: "messages",
       groupKey: `conversation:${id}`,
     });
+    // Half an hour from now, anyone who still hasn't read it is emailed (nudges/message-emails.service.ts).
+    if (listening.length) {
+      const { payload, opts } = messageEmailJob(id, msg.createdAt ?? new Date());
+      await this.jobs.enqueue(MESSAGE_EMAIL_JOB, payload, opts).catch(() => undefined);
+    }
     if (asked.length) await this.notifications.notify({
       uids: asked,
       type: "message",

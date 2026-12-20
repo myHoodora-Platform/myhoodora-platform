@@ -222,9 +222,40 @@ export class User {
   @Prop({ type: Date, default: null })
   inviteAskDismissedAt?: Date | null;
 
+  /** When they last opened the app or the website, to about ten minutes (activity/activity.service.ts). */
+  @Prop({ type: Date })
+  lastSeenAt?: Date;
+
+  /** A tester's or our own account: left out of Admin → Insights, so it doesn't pass for a neighbour. */
+  @Prop()
+  testAccount?: boolean;
+
+  /**
+   * News and greetings by email (news-emails/news-emails.service.ts): off until they say yes, apart from
+   * every other preference because it needs its own consent. Absent: never answered.
+   */
+  @Prop({ type: { on: Boolean, at: Date, via: String }, _id: false })
+  newsEmails?: { on: boolean; at: Date; via: string };
+
+  /** Every yes and no to the above, newest last: the record of consent. */
+  @Prop({ type: [{ on: Boolean, at: Date, via: String, _id: false }], default: undefined })
+  newsEmailRecords?: { on: boolean; at: Date; via: string }[];
+
+  /** The secret in their emails' unsubscribe links. */
+  @Prop({ type: String })
+  newsEmailToken?: string;
+
   /** Lagos day ("2026-11-17") of the last 18:00 streak reminder: at most one a day, even with several API instances. */
   @Prop({ type: String })
   streakRemindedDay?: string;
+
+  /** Lagos day of the last digest email (or the run that found nothing to send): at most one a day. */
+  @Prop({ type: String })
+  digestSentDay?: string;
+
+  /** Lagos day of the last "new event" / "something free" push, per kind: at most one of each a day. */
+  @Prop({ type: Object, default: undefined })
+  nudgedDay?: { events?: string; free?: string };
 
   createdAt?: Date;
   updatedAt?: Date;
@@ -240,6 +271,7 @@ UserSchema.index({ blockedUids: 1 });
 // Alert fan-out also reaches people who read the Hood as a secondary one.
 UserSchema.index({ "secondaryHoods.id": 1 });
 UserSchema.index({ inviteCode: 1 }, { unique: true, sparse: true });
+UserSchema.index({ newsEmailToken: 1 }, { unique: true, sparse: true });
 // "Who joined with my code?" and the leaderboard.
 UserSchema.index({ "invitedBy.uid": 1, createdAt: -1 });
 // Builders for the challenge page and its export.

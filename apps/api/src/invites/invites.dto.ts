@@ -23,6 +23,7 @@ export class ReviewInviteDto {
 
 export class InviteLeaderboardQuery {
   @IsOptional() @IsDateString() from?: string;
+  @IsOptional() @IsDateString() to?: string;
   @IsOptional() @IsMongoId() hoodId?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
   @IsOptional() @IsIn(["json", "csv"]) format?: "json" | "csv";

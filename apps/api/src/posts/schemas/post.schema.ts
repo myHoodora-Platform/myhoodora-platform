@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { HydratedDocument } from "mongoose";
 import { ALERT_CATEGORIES } from "../../platform/platform-settings.schema";
+import type { LinkPreviewView } from "../../links/link-preview.schema";
 import { POST_CATEGORIES, POST_VISIBILITIES, type PostCategory, type PostType, type PostVisibility } from "../domain/post-meta";
 
 export const REACTION_TYPES = ["like", "helpful", "agree", "haha", "wow", "sad"] as const;
@@ -62,6 +63,14 @@ export class FeedPost {
 
   @Prop({ type: [String], default: [] })
   mediaUrls!: string[];
+
+  /**
+   * The preview card for the text's first link (title, picture, site), copied when it was fetched. Never on a
+   * post with photos or video. Filled in shortly after posting when the page wasn't known yet.
+   */
+  @Prop({ type: Object, default: undefined }) linkPreview?: LinkPreviewView;
+  /** The author removed the card: it stays off, even after an edit, until they ask for it back. */
+  @Prop() linkPreviewOff?: boolean;
 
   /** @deprecated legacy likes (migrated into the reactions collection). */
   @Prop({ type: [String], default: undefined })

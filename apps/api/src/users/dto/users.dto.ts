@@ -1,5 +1,5 @@
 import { Transform, Type } from "class-transformer";
-import { IsBoolean, IsEmail, IsIn, IsLatitude, IsLongitude, IsMongoId, IsOptional, IsString, IsUrl, Length, Matches, MaxLength, ValidateIf, ValidateNested } from "class-validator";
+import { IsBoolean, IsEmail, IsIn, IsInt, IsLatitude, IsLongitude, IsMongoId, IsOptional, IsString, IsUrl, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from "class-validator";
 import { AllowedText } from "../../moderation/allowed-text.decorator";
 import { VERIFICATION_SOURCES, type VerificationSource } from "../schemas/user.schema";
 
@@ -232,6 +232,26 @@ export class UserSearchQuery {
   @IsString()
   @MaxLength(60)
   q?: string;
+
+  /** How many to pass over, for the next page. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  skip?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit?: number;
+
+  /** "true": leave out people whose privacy setting stops a neighbour they haven't written to from messaging them. */
+  @IsOptional()
+  @IsIn(["true", "false"])
+  messageable?: "true" | "false";
 }
 
 /** POST /users/me/email: a new address, while the current one is still unconfirmed. */

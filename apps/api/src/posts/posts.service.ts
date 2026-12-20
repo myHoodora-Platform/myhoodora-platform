@@ -16,8 +16,13 @@ import { DELETED_MEDIA_KEPT_MS, REMOVED_MEDIA_KEPT_MS, StorageService } from "..
 import { AccountLifecycle } from "../users/account-lifecycle";
 import { UsersService } from "../users/users.service";
 import { hoodTeamViewer } from "../hood-content/domain/hood-team";
+import { firstLink } from "../links/domain/find-links";
+import type { LinkPreviewView } from "../links/link-preview.schema";
+import { LinkPreviewsService } from "../links/link-previews.service";
+import { linkAllowed } from "../moderation/blocked-sites";
 import { postAccess, type PostAccess } from "./domain/visibility";
 import { eventDateProblem, hasEnded } from "./domain/event-time";
+import { ALERT_EMAIL_JOB, HOOD_NUDGE_JOB, hoodNudgeJob } from "../nudges/nudge-jobs";
 import { decodePostContent, encodePostContent, postTypeFor, type PostMeta } from "./domain/post-meta";
 import type { CreatePostDto, FeedQuery } from "./dto/posts.dto";
 import { FeedPost, PollVote, PostFollow, Reaction, Rsvp, SavedPost, type PostDocument, type ReactionType } from "./schemas/post.schema";
@@ -64,6 +69,8 @@ export interface PostView {
   mediaUrls: string[];
   /** width ÷ height of each `mediaUrls` entry (same order), or null when unknown (a pasted link). Lets the feed frame media before it loads. */
   mediaAspects: (number | null)[];
+  /** The first link's card (site, title, picture), unless the author removed it or the post has photos. */
+  linkPreview?: LinkPreviewView;
   /** @deprecated use reactionCounts / myReaction. Kept empty for old clients. */
   likes: string[];
   reactionCounts: Partial<Record<ReactionType, number>>;
@@ -139,6 +146,7 @@ export class PostsService implements OnModuleInit {
     private readonly storage: StorageService,
     private readonly jobs: JobsService,
     private readonly accounts: AccountLifecycle,
+    private readonly links: LinkPreviewsService,
   ) {}
 
   onModuleInit() {
@@ -290,6 +298,8 @@ export class PostsService implements OnModuleInit {
     const mediaUrls = dto.mediaUrls ?? [];
     const mediaProblem = mediaMixProblem(mediaUrls);
     if (mediaProblem) throw new BadRequestException(mediaProblem);
+    const previewOff = dto.linkPreview === false;
+    const card = await this.linkCard(message, mediaUrls, previewOff);
     let doc: PostDocument;
     try {
       doc = await this.posts.create({
@@ -311,6 +321,8 @@ export class PostsService implements OnModuleInit {
         location: place ? { type: "Point", coordinates: [place.lng, place.lat] } : undefined,
         locationLabel: place?.label,
         mediaUrls,
+        ...(card.preview && { linkPreview: card.preview }),
+        ...(previewOff && { linkPreviewOff: true }),
         activeUntil,
         ...(team && { source: "team" as const, pinnedUntil: team.pinnedUntil ?? null, contentItemId: team.contentItemId }),
       });
@@ -329,9 +341,40 @@ export class PostsService implements OnModuleInit {
         .enqueue(ALERT_FANOUT, { postId: String(doc._id) }, { dedupeKey: `${ALERT_FANOUT}:${String(doc._id)}` })
         .catch((err: unknown) => this.logger.error(`Alert ${String(doc._id)} was posted but its neighbours could not be queued for notification`, err instanceof Error ? err.stack : String(err)));
     }
+    if (meta.category === "event" && !team) {
+      const { payload, opts } = hoodNudgeJob("events", String(doc._id));
+      await this.jobs.enqueue(HOOD_NUDGE_JOB, payload, opts).catch((err: unknown) => this.logger.warn(`Event ${String(doc._id)}: nudge not queued: ${(err as Error).message}`));
+    }
+    if (card.fetchLater) this.fillLinkCard(doc, message, card.fetchLater);
     this.realtime.toHood(viewer.hoodId, "post.created", { id: String(doc._id) });
     this.realtime.toStaffCoalesced("console.changed", "needs-reply");
     return (await this.toViews([doc.toObject()], viewer))[0]!;
+  }
+
+  /**
+   * The preview card a post's text gets: the first link's, when the page is already known (the composer
+   * asked for it while the author typed). One not fetched yet comes back as `fetchLater`, for fillLinkCard:
+   * a post never waits on someone else's website. Posts with photos or video don't get one.
+   */
+  async linkCard(message: string, mediaUrls: readonly string[], off: boolean, current?: LinkPreviewView): Promise<{ preview: LinkPreviewView | null; fetchLater?: string }> {
+    const link = off || mediaUrls.length ? null : firstLink(message);
+    if (!link) return { preview: null };
+    if (current?.url === link) return { preview: current };
+    const known = await this.links.cached(link);
+    return known === undefined ? { preview: null, fetchLater: link } : { preview: known };
+  }
+
+  /** Fetches the card for a post that went up before its link's page was known, then refreshes the Hood's feeds. */
+  fillLinkCard(post: { _id: unknown; neighborhoodId?: string | null }, message: string, link: string): void {
+    void this.links
+      .preview(link)
+      .then(async (preview) => {
+        if (!preview) return;
+        // Only if the text is still the one it was fetched for, and the author hasn't removed the card meanwhile.
+        const res = await this.posts.updateOne({ _id: String(post._id), message, linkPreviewOff: { $ne: true } }, { $set: { linkPreview: preview } }).exec();
+        if (res.modifiedCount) this.changed(post);
+      })
+      .catch((err: Error) => this.logger.warn(`Link card for post ${String(post._id)} failed: ${err.message}`));
   }
 
   private findByClientId(authorUid: string, clientId: string) {
@@ -401,6 +444,8 @@ export class PostsService implements OnModuleInit {
       after = uids[uids.length - 1]!;
       if (uids.length < FANOUT_PAGE) break;
     }
+    // Everyone has the push now. Email is the slower second channel, for those who haven't seen it (nudges/).
+    if (urgent) await this.jobs.enqueue(ALERT_EMAIL_JOB, { postId }, { dedupeKey: `${ALERT_EMAIL_JOB}:${postId}`, maxAttempts: 3 });
   }
 
   /**
@@ -700,6 +745,8 @@ export class PostsService implements OnModuleInit {
         ...(d.source === "team" && { source: "team" as const }),
         mediaUrls: d.mediaUrls ?? [],
         mediaAspects: (d.mediaUrls ?? []).map((url) => aspects.get(url) ?? null),
+        // A site blocked after the post went up loses its card straight away.
+        ...(d.linkPreview && !d.linkPreviewOff && !d.mediaUrls?.length && linkAllowed(d.linkPreview.url) && { linkPreview: d.linkPreview }),
         likes: [],
         reactionCounts: counts,
         reactionTotal: Object.values(counts).reduce((n, c) => n + (c ?? 0), 0),

@@ -131,6 +131,18 @@ export class PlatformSettings {
   @Prop({ type: [String], default: [] })
   blockedTerms!: string[];
 
+  /** Admins' extra Kindness Reminder words: a nudge before posting, never a refusal (moderation/kindness.ts). */
+  @Prop({ type: [String], default: [] })
+  nudgeTerms!: string[];
+
+  /** Sites people can't link to: posts, comments and messages linking there are refused, and they never get a preview card. */
+  @Prop({ type: [String], default: [] })
+  blockedSites!: string[];
+
+  /** The daily/weekly neighbourhood digest email (contract §58). Off until an admin switches it on. */
+  @Prop({ default: false })
+  digestOn!: boolean;
+
   /** Whether Latest follows the stores and how many days before Minimum follows Latest (app-version-rules.ts). */
   @Prop({ type: Object })
   appUpdatesAuto?: { fromStores: boolean; requireAfterDays: number };

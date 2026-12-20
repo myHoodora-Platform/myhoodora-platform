@@ -1,5 +1,8 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { MAX_BLOCKED_TERM_LENGTH, MAX_BLOCKED_TERMS, setAdminBlockedTerms } from "../moderation/content-filter";
+import { setAdminNudgeTerms } from "../moderation/kindness";
+import { MAX_BLOCKED_SITES, setBlockedSites } from "../moderation/blocked-sites";
+import { normaliseSite } from "../links/domain/find-links";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model } from "mongoose";
 import { DEFAULT_APP_UPDATES_AUTO, type AppUpdatesAuto } from "./app-version-rules";
@@ -16,7 +19,23 @@ export interface SettingsView {
   appStoreStatus: Record<AppPlatform, AppStoreStatus>;
   /** Admins' extra blocked words (the built-in ones aren't listed here). */
   blockedTerms: string[];
+  /** Admins' extra Kindness Reminder words (a nudge, not a refusal). */
+  nudgeTerms: string[];
+  /** Sites people can't link to (bare names: `scam.ng` also covers `win.scam.ng`). */
+  blockedSites: string[];
+  /** The neighbourhood digest email is being sent (nudges/digest.service.ts). Off by default. */
+  digestOn: boolean;
   appPrompts: AppPrompts;
+}
+
+/** Bare site names (`https://www.Scam.ng/x` → `scam.ng`), no duplicates, within the limit. Entries that aren't sites are dropped. */
+export function normaliseBlockedSites(entries: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const e of entries) {
+    const site = normaliseSite(e);
+    if (site) out.add(site);
+  }
+  return [...out].slice(0, MAX_BLOCKED_SITES);
 }
 
 /** Trimmed, lower case, single spaces, no duplicates, within the limits. */
@@ -71,14 +90,19 @@ export class PlatformSettingsService implements OnModuleInit, OnModuleDestroy {
       appUpdatesAuto: { ...DEFAULT_APP_UPDATES_AUTO, ...(doc?.appUpdatesAuto ?? {}) },
       appStoreStatus: { android: { ...NO_CHECK, ...(doc?.appStoreStatus?.android ?? {}) }, ios: { ...NO_CHECK, ...(doc?.appStoreStatus?.ios ?? {}) } },
       blockedTerms: doc?.blockedTerms ?? [],
+      nudgeTerms: doc?.nudgeTerms ?? [],
+      blockedSites: doc?.blockedSites ?? [],
+      digestOn: doc?.digestOn ?? false,
       appPrompts: { ...DEFAULT_APP_PROMPTS, ...(doc?.appPrompts ?? {}) },
     };
     setAdminBlockedTerms(value.blockedTerms);
+    setAdminNudgeTerms(value.nudgeTerms);
+    setBlockedSites(value.blockedSites);
     this.cache = { at: Date.now(), value };
     return value;
   }
 
-  async update(patch: { alertWindows?: Partial<Record<AlertCategory, number>>; reportReasons?: Pick<ReportReasonSetting, "id" | "severity" | "staffOnly">[]; analyticsReaskDays?: number; hoodoraAi?: HoodoraAiLink; appUpdates?: Record<AppPlatform, { latest: string; minimum: string; storeUrl: string }>; appUpdatesAuto?: AppUpdatesAuto; blockedTerms?: string[]; appPrompts?: AppPrompts }): Promise<SettingsView> {
+  async update(patch: { alertWindows?: Partial<Record<AlertCategory, number>>; reportReasons?: Pick<ReportReasonSetting, "id" | "severity" | "staffOnly">[]; analyticsReaskDays?: number; hoodoraAi?: HoodoraAiLink; appUpdates?: Record<AppPlatform, { latest: string; minimum: string; storeUrl: string }>; appUpdatesAuto?: AppUpdatesAuto; blockedTerms?: string[]; nudgeTerms?: string[]; blockedSites?: string[]; digestOn?: boolean; appPrompts?: AppPrompts }): Promise<SettingsView> {
     const current = await this.get();
     const alertWindows = { ...current.alertWindows };
     for (const k of ALERT_CATEGORIES) {
@@ -102,9 +126,12 @@ export class PlatformSettingsService implements OnModuleInit, OnModuleDestroy {
         ) as AppUpdates)
       : current.appUpdates;
     const blockedTerms = patch.blockedTerms ? normaliseBlockedTerms(patch.blockedTerms) : current.blockedTerms;
+    const nudgeTerms = patch.nudgeTerms ? normaliseBlockedTerms(patch.nudgeTerms) : current.nudgeTerms;
+    const blockedSites = patch.blockedSites ? normaliseBlockedSites(patch.blockedSites) : current.blockedSites;
+    const digestOn = patch.digestOn ?? current.digestOn;
     const appUpdatesAuto = patch.appUpdatesAuto ? { fromStores: patch.appUpdatesAuto.fromStores, requireAfterDays: patch.appUpdatesAuto.requireAfterDays } : current.appUpdatesAuto;
     const appPrompts = patch.appPrompts ? { banner: patch.appPrompts.banner, sheet: patch.appPrompts.sheet, sheetEveryDays: patch.appPrompts.sheetEveryDays } : current.appPrompts;
-    await this.settings.updateOne({ key: "platform" }, { $set: { alertWindows, reportReasons, analyticsReaskDays, hoodoraAi, appUpdates, appUpdatesAuto, blockedTerms, appPrompts } }, { upsert: true }).exec();
+    await this.settings.updateOne({ key: "platform" }, { $set: { alertWindows, reportReasons, analyticsReaskDays, hoodoraAi, appUpdates, appUpdatesAuto, blockedTerms, nudgeTerms, blockedSites, digestOn, appPrompts } }, { upsert: true }).exec();
     this.cache = null;
     return this.get();
   }

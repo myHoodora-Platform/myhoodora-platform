@@ -64,6 +64,9 @@ describe("admin API ↔ web contract (§13)", () => {
     const me = await get("/me");
     expectShape(me, "AdminSession");
     expect(me.can).toContain("team.manage.admins");
+    // The owner sees the Unlock prizes button.
+    expect(me.can).toContain("rewards.unlock");
+    expect(me.can).toContain("analytics.person");
     expectShape(await get("/overview"), "AdminOverview");
     expectShape(await get("/insights"), "Insights");
     const settings = await get("/settings");

@@ -44,6 +44,10 @@ export type Capability =
   | "content.manage"
   /** The launch challenge: void or reassign who gets credit for an invite. */
   | "engagement.manage"
+  /** Festive rewards: unlock the prize tier (contract §57). Owner only; no second approval. */
+  | "rewards.unlock"
+  /** One person's activity timeline in Admin → Analytics (contract §59). Owner and admins; every look is audited. */
+  | "analytics.person"
   // Owner only: grant/revoke admin
   | "team.manage.admins";
 
@@ -64,6 +68,7 @@ const STAFF: Record<Exclude<Role, "member">, Capability[]> = {
     "feedback.manage",
     "content.manage",
     "engagement.manage",
+    "analytics.person",
   ],
   owner: [
     "admin.access",
@@ -81,6 +86,8 @@ const STAFF: Record<Exclude<Role, "member">, Capability[]> = {
     "content.manage",
     "engagement.manage",
     "team.manage.admins",
+    "rewards.unlock",
+    "analytics.person",
   ],
 };
 

@@ -9,6 +9,7 @@ import { PostsModule } from "../posts/posts.module";
 import { AdminReadService } from "./admin-read.service";
 import { BusinessesModule } from "../businesses/businesses.module";
 import { GroupsModule } from "../groups/groups.module";
+import { NewsEmailsModule } from "../news-emails/news-emails.module";
 import { ListingsModule } from "../listings/listings.module";
 import { AdminCommunityController } from "./admin-community.controller";
 import { AdminController } from "./admin.controllers";
@@ -31,8 +32,11 @@ import { Broadcast, BroadcastSchema, BroadcastsService } from "./broadcasts.serv
     ListingsModule,
     GroupsModule,
     BusinessesModule,
+    NewsEmailsModule,
   ],
   controllers: [AdminController, AdminCommunityController],
   providers: [AdminReadService, BroadcastsService, ContentActionsService],
+  // Festive greetings go out as broadcasts (greetings/greetings.module.ts).
+  exports: [BroadcastsService],
 })
 export class AdminModule {}

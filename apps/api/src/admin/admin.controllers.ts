@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpException, Logger, NotFoundException, Param, Patch, Post, Query } from "@nestjs/common";
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, HttpException, HttpStatus, Logger, NotFoundException, Param, Patch, Post, Query } from "@nestjs/common";
 import { InjectConnection } from "@nestjs/mongoose";
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Connection } from "mongoose";
@@ -8,8 +8,9 @@ import { HoodsService } from "../hoods/hoods.service";
 import { HoodLeadsService } from "../moderation/hood-leads.service";
 import { ModerationRegistry } from "../moderation/moderation-registry";
 import { ModerationService } from "../moderation/moderation.service";
+import { checkWords } from "../moderation/words-check";
 import { ALERT_CATEGORIES, APP_PLATFORMS, compareVersions } from "../platform/platform-settings.schema";
-import { PlatformSettingsService } from "../platform/platform-settings.service";
+import { normaliseBlockedTerms, PlatformSettingsService } from "../platform/platform-settings.service";
 import { AppVersionWatcherService } from "../platform/app-version-watcher.service";
 import { PostsService } from "../posts/posts.service";
 import { CurrentViewer, type Viewer } from "../shared/auth/viewer";
@@ -25,6 +26,7 @@ import {
   AlertQueryDto,
   AuditQueryDto,
   BroadcastDto,
+  BroadcastTestDto,
   BulkNeighbourDto,
   ContentActionDto,
   DecisionDto,
@@ -36,6 +38,7 @@ import {
   SettingsDto,
   TeamRoleDto,
   VerificationQueryDto,
+  WordsCheckDto,
 } from "./admin.dto";
 import { AdminReadService } from "./admin-read.service";
 import { BroadcastsService, type Audience } from "./broadcasts.service";
@@ -44,7 +47,7 @@ import { AiOperatorService } from "../oauth/ai-operator.service";
 import { ApiNotFound, ApiStandardErrors } from "../shared/http/api-docs";
 
 /** §13.1 capability names exposed to the web (owner-only ones omitted). */
-const CONTRACT_CAPABILITIES = ["moderation.act", "moderation.suspend", "verification.review", "hoods.manage", "businesses.review", "broadcasts.send", "team.manage", "settings.manage", "ads.manage", "feedback.manage", "content.manage", "engagement.manage", "team.manage.admins"];
+const CONTRACT_CAPABILITIES = ["moderation.act", "moderation.suspend", "verification.review", "hoods.manage", "businesses.review", "broadcasts.send", "team.manage", "settings.manage", "ads.manage", "feedback.manage", "content.manage", "engagement.manage", "team.manage.admins", "rewards.unlock", "analytics.person"];
 
 @ApiTags("admin")
 @ApiBearerAuth("firebase-jwt")
@@ -81,8 +84,8 @@ export class AdminController {
 
   @Get("overview")
   @ApiOperation({ summary: "What needs attention + weekly pulse + recent staff actions" })
-  overview() {
-    return this.read.overview();
+  overview(@Query("everyone") everyone?: string) {
+    return this.read.overview(everyone === "true");
   }
 
   // ── 13.2 Moderation ────────────────────────────────────────────────────────
@@ -155,6 +158,8 @@ export class AdminController {
     const mayReadAddress = v.capabilities.includes("neighbours.address");
     return {
       ...row!,
+      // Left out of Insights: ours, or a tester's (PUT /admin/insights/test-accounts/:uid).
+      testAccount: u.testAccount === true,
       counts: await this.read.neighbourCounts(uid),
       location: mayReadAddress && u.location?.address ? { address: u.location.address, lat: u.location.lat ?? 0, lng: u.location.lng ?? 0 } : undefined,
       verificationAttempts: (u.verificationAttempts ?? []).map((a) => ({ at: a.at.toISOString(), address: a.address ?? "", point: { lat: a.lat, lng: a.lng }, ...(a.source && { source: a.source }), result: a.result })),
@@ -361,14 +366,24 @@ export class AdminController {
   @ApiOperation({ summary: "Estimated reach for an audience" })
   @Can("broadcasts.send")
   async estimate(@Body() body: EstimateDto) {
-    return { estimatedReach: await this.broadcasts.estimate(toAudience(body.audience)) };
+    const audience = toAudience(body.audience);
+    const [estimatedReach, estimatedEmails] = await Promise.all([this.broadcasts.estimate(audience), this.broadcasts.estimateEmails(audience)]);
+    return { estimatedReach, estimatedEmails };
+  }
+
+  @Post("broadcasts/test-email")
+  @ApiOperation({ summary: "Email this broadcast to yourself first" })
+  @Can("broadcasts.send")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async testBroadcastEmail(@CurrentViewer() v: Viewer, @Body() body: BroadcastTestDto) {
+    await this.broadcasts.sendTest(v, body);
   }
 
   @Post("broadcasts")
-  @ApiOperation({ summary: "Send a broadcast (in-app notification). 'Everyone' is admin only" })
+  @ApiOperation({ summary: "Send a broadcast: in-app and push, email to people who said yes to news, or both. 'Everyone' is admin only" })
   @Can("broadcasts.send")
   send(@CurrentViewer() v: Viewer, @Body() body: BroadcastDto) {
-    return this.broadcasts.send(v, { title: body.title, body: body.body, audience: toAudience(body.audience) });
+    return this.broadcasts.send(v, { title: body.title, body: body.body, audience: toAudience(body.audience), channels: body.channels, href: body.href });
   }
 
   @Post("broadcasts/:id/retry")
@@ -383,8 +398,8 @@ export class AdminController {
 
   @Get("insights")
   @ApiOperation({ summary: "30-day insights: sign-ups, verification funnel, activity, reports, kindness reminders" })
-  insights() {
-    return this.read.insights();
+  insights(@Query("everyone") everyone?: string) {
+    return this.read.insights(everyone === "true");
   }
 
   @Get("team")
@@ -432,10 +447,26 @@ export class AdminController {
       appUpdates: body.appUpdates,
       appUpdatesAuto: body.appUpdatesAuto,
       blockedTerms: body.blockedTerms,
+      nudgeTerms: body.nudgeTerms,
+      blockedSites: body.blockedSites,
+      digestOn: body.digestOn,
       appPrompts: body.appPrompts,
     });
     await this.audit.record(v, "settings_update", { type: "settings", id: "platform", label: "Platform settings" });
     return { ...next, coverageCities: await this.hoods.coverageCities() };
+  }
+
+  @Post("settings/words/check")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Try a sentence against the word lists: refused, a kindness nudge, or fine, and which of your words did it",
+    description: "Uses the saved lists (built-in and admins'), or the unsaved `blockedTerms` / `nudgeTerms` sent with it. Nothing is stored. Built-in words aren't named, so the list isn't published.",
+  })
+  @ApiOkResponse({ schema: { example: { verdict: "blocked", source: "admin", term: "olosho*", nudge: null } } })
+  @Can("settings.manage")
+  async checkWords(@Body() body: WordsCheckDto) {
+    await this.settings.get();
+    return checkWords(body.text, { blockedTerms: body.blockedTerms && normaliseBlockedTerms(body.blockedTerms), nudgeTerms: body.nudgeTerms && normaliseBlockedTerms(body.nudgeTerms) });
   }
 
   @Post("settings/app-updates/check")
@@ -448,8 +479,8 @@ export class AdminController {
   }
 }
 
-function toAudience(a: { type: "all" | "hood" | "user"; hoodIds?: string[]; uids?: string[] }): Audience {
+function toAudience(a: { type: Audience["type"]; hoodIds?: string[]; uids?: string[] }): Audience {
   if (a.type === "hood") return { type: "hood", hoodIds: a.hoodIds ?? [] };
   if (a.type === "user") return { type: "user", uids: a.uids ?? [] };
-  return { type: "all" };
+  return { type: a.type };
 }

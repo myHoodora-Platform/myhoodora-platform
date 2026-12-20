@@ -67,7 +67,7 @@ export class AdminInvitesController {
   constructor(private readonly invites: InvitesService) {}
 
   @Get()
-  @ApiOperation({ summary: "Top inviters and Hoods (?from&hoodId&limit; format=csv for a spreadsheet)" })
+  @ApiOperation({ summary: "Top inviters and Hoods (?from&to&hoodId&limit; format=csv for a spreadsheet)" })
   async leaderboard(@Query() q: InviteLeaderboardQuery, @Res({ passthrough: true }) res: Response) {
     if (q.format !== "csv") return this.invites.leaderboard(q);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
