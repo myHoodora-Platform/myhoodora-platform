@@ -22,6 +22,11 @@ export interface ParsedItem {
   pollDays?: number;
   /** Pin to the top of the feed for this many days. */
   pinDays?: number;
+  /**
+   * The Hood Team's own example answer, added as its comment 3 hours after posting if no neighbour
+   * has answered yet ("I'll start: …"). Visibly from the Hood Team, never a stand-in neighbour.
+   */
+  followUp?: string;
 }
 
 export interface ParseResult {
@@ -32,10 +37,12 @@ export interface ParseResult {
 
 const HEADING = /^###\s+([A-Z]{1,3}\d{2,3})\s+·\s+(.+)$/;
 const MAX_BODY = 2000;
+/** A follow-up is one short comment. */
+export const MAX_FOLLOW_UP = 500;
 
 /**
  * Reads the bank's markdown. An item is a `### CODE · tag · category[ · pin Nd][ · poll Nd]` heading,
- * its body lines, and (for polls) a `Poll: A | B | C` line. Everything else (other headings, notes,
+ * its body lines, (for polls) a `Poll: A | B | C` line, and optionally a `Follow-up: …` line. Everything else (other headings, notes,
  * code blocks) is ignored, so the file stays readable for people.
  */
 export function parseContentBank(markdown: string): ParseResult {
@@ -43,11 +50,11 @@ export function parseContentBank(markdown: string): ParseResult {
   const items: ParsedItem[] = [];
   const problems: ParseResult["problems"] = [];
   let inFence = false;
-  let current: { line: number; heading: string; code: string; parts: string[]; body: string[]; poll?: string[] } | null = null;
+  let current: { line: number; heading: string; code: string; parts: string[]; body: string[]; poll?: string[]; followUp?: string } | null = null;
 
   const finish = () => {
     if (!current) return;
-    const result = buildItem(current.code, current.parts, current.body, current.poll);
+    const result = buildItem(current.code, current.parts, current.body, current.poll, current.followUp);
     if ("problem" in result) problems.push({ line: current.line, heading: current.heading, problem: result.problem });
     else if (items.some((i) => i.code === result.code)) problems.push({ line: current.line, heading: current.heading, problem: `${result.code} appears twice.` });
     else items.push(result);
@@ -73,14 +80,16 @@ export function parseContentBank(markdown: string): ParseResult {
     }
     if (!current) return;
     const poll = /^Poll:\s*(.+)$/.exec(line.trim());
+    const followUp = /^Follow-up:\s*(.+)$/.exec(line.trim());
     if (poll) current.poll = poll[1]!.split("|").map((o) => o.trim()).filter(Boolean);
+    else if (followUp) current.followUp = followUp[1]!.trim();
     else current.body.push(line);
   });
   finish();
   return { items, problems };
 }
 
-function buildItem(code: string, parts: string[], bodyLines: string[], poll?: string[]): ParsedItem | { problem: string } {
+function buildItem(code: string, parts: string[], bodyLines: string[], poll?: string[], followUp?: string): ParsedItem | { problem: string } {
   const [tag, category, ...flags] = parts;
   if (!tag || !(CONTENT_TAGS as readonly string[]).includes(tag)) return { problem: `Unknown tag "${tag ?? ""}".` };
   if (!category || !(TEAM_CATEGORIES as readonly string[]).includes(category)) return { problem: `Category "${category ?? ""}" can't be used by the Hood Team.` };
@@ -108,6 +117,10 @@ function buildItem(code: string, parts: string[], bodyLines: string[], poll?: st
     item.pollDays ??= 5;
   } else if (poll) {
     return { problem: "Has poll options but isn't a poll." };
+  }
+  if (followUp !== undefined) {
+    if (followUp.length > MAX_FOLLOW_UP) return { problem: `The follow-up is longer than ${MAX_FOLLOW_UP} characters.` };
+    item.followUp = followUp;
   }
   return item;
 }

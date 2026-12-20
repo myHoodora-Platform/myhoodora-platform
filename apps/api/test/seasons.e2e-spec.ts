@@ -26,6 +26,8 @@ describe("Festive seasons", () => {
   });
 
   it("the apps get the season on now (and nothing for staff only); switching it off takes it away", async () => {
+    // The yearly seasons are sent ahead of time: in mid-December they'd answer instead.
+    await t.model("Season").updateMany({ key: /^(christmas|new-year)-/ }, { enabled: false });
     const now = Date.now();
     const created = (
       await t.http
