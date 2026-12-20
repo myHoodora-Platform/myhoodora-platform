@@ -7,7 +7,8 @@
  * accents, common look-alike characters ("p0rn", "$hit"), letters repeated three or more times ("fuuuck"), and letters
  * spelled out with dots or spaces ("f.u.c.k"). Whole words keep innocent words that merely contain a
  * term ("Scunthorpe", "Essex") out of it. A term ending in "*" also matches longer words that start
- * with it ("fuck*" → "fucking").
+ * with it ("fuck*" → "fucking"). A term with no letters or digits (an emoji such as 🍆, or a symbol run) is
+ * matched as written anywhere in the text, ignoring skin tones and the emoji presentation mark.
  *
  * The built-in list is deliberately short and high-confidence: sexual content, slurs and the most
  * offensive swear words. Everyday swearing, local insults and anything Hood-specific are for admins to
@@ -69,20 +70,54 @@ export function foldText(text: string): string {
 
 export interface CompiledTerms {
   pattern: RegExp | null;
+  /** Emoji and symbol terms, matched as written (see `foldSymbols`). */
+  symbols?: readonly string[];
 }
+
+/** Emoji compared as written, but a thumbs-up is a thumbs-up whatever its skin tone or presentation mark. */
+export function foldSymbols(text: string): string {
+  return text.normalize("NFC").replace(/[\u{1F3FB}-\u{1F3FF}\uFE0E\uFE0F]/gu, "");
+}
+
+/**
+ * A term with no letters or digits in any script, and at least one character beyond plain ASCII (an emoji):
+ * matched as written, not as a word. Plain punctuation ("*", "!!") is never a term: it would block too much.
+ */
+export const isSymbolTerm = (term: string) => !/[\p{L}\p{N}]/u.test(term) && /[^\x00-\x7F]/.test(foldSymbols(term));
 
 /** One pattern for a list of terms (built-in plus admins'), each folded the same way as the text. */
 export function compileTerms(terms: readonly string[]): CompiledTerms {
   const parts = new Set<string>();
+  const symbols = new Set<string>();
   for (const raw of terms) {
+    if (isSymbolTerm(raw)) {
+      symbols.add(foldSymbols(raw).trim());
+      continue;
+    }
     const prefix = raw.trim().endsWith("*");
     const folded = foldText(raw.replace(/\*+$/, "")).trim();
     if (folded.length < 2) continue;
     const escaped = folded.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, " +");
     parts.add(prefix ? `${escaped}[a-z]*` : escaped);
   }
-  if (parts.size === 0) return { pattern: null };
-  return { pattern: new RegExp(` (?:${[...parts].join("|")}) `) };
+  return { pattern: parts.size ? new RegExp(` (?:${[...parts].join("|")}) `) : null, symbols: [...symbols] };
+}
+
+/** Whether a compiled list matches this text (no threat check: that's `isAllowedText`'s). */
+export function matchesTerms(text: string, terms: CompiledTerms): boolean {
+  if (!text) return false;
+  if (terms.symbols?.length) {
+    const raw = foldSymbols(text);
+    if (terms.symbols.some((t) => raw.includes(t))) return true;
+  }
+  // Overlapping matches: the folded text has a space at each end, and every match needs one on both sides.
+  return terms.pattern ? terms.pattern.test(foldText(text).replace(/ /g, "  ")) : false;
+}
+
+/** The first term in a list that matches, for the admin's "try a sentence" check. Slow (one at a time): never on the write path. */
+export function firstMatch(text: string, terms: readonly string[]): string | null {
+  for (const term of terms) if (matchesTerms(text, compileTerms([term]))) return term;
+  return null;
 }
 
 let adminTerms: string[] = [];
@@ -100,10 +135,24 @@ export function setAdminBlockedTerms(terms: readonly string[]): void {
 export function isAllowedText(text: string, terms: CompiledTerms = compiled): boolean {
   if (!text) return true;
   if (KILL_THREAT.test(text)) return false;
-  if (!terms.pattern) return true;
-  // Overlapping matches: the folded text has a space at each end, and every match needs one on both sides.
-  const folded = foldText(text).replace(/ /g, "  ");
-  return !terms.pattern.test(folded);
+  return !matchesTerms(text, terms);
+}
+
+export interface BlockedCheck {
+  blocked: boolean;
+  /** What did it: a built-in term, an admin's term, or a threat to kill. */
+  source: "built_in" | "admin" | "threat" | null;
+  /** The admin's own term that matched. Built-in terms aren't shown (the list isn't published). */
+  term: string | null;
+}
+
+/** Why a text would be refused, for the admin's check: with the saved admin words, or a draft of them. */
+export function explainBlocked(text: string, admins: readonly string[] = adminTerms): BlockedCheck {
+  if (KILL_THREAT.test(text)) return { blocked: true, source: "threat", term: null };
+  const admin = firstMatch(text, admins);
+  if (admin) return { blocked: true, source: "admin", term: admin };
+  if (matchesTerms(text, compileTerms(BUILT_IN_BLOCKED_TERMS))) return { blocked: true, source: "built_in", term: null };
+  return { blocked: false, source: null, term: null };
 }
 
 export const BLOCKED_TEXT_MESSAGE = "Please rephrase: this contains words that aren't allowed on myHoodora. See the Community Guidelines.";

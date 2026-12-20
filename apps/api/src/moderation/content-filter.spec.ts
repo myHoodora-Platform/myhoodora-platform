@@ -1,6 +1,11 @@
-import { compileTerms, foldText, isAllowedText, setAdminBlockedTerms } from "./content-filter";
+import { compileTerms, explainBlocked, firstMatch, foldText, isAllowedText, isSymbolTerm, setAdminBlockedTerms } from "./content-filter";
+import { setAdminNudgeTerms } from "./kindness";
+import { checkWords } from "./words-check";
 
-afterEach(() => setAdminBlockedTerms([]));
+afterEach(() => {
+  setAdminBlockedTerms([]);
+  setAdminNudgeTerms([]);
+});
 
 describe("content filter", () => {
   it("refuses built-in terms, however they're dressed up", () => {
@@ -61,5 +66,36 @@ describe("content filter", () => {
     expect(foldText("₦5,000 on Road 13")).toBe(" 5 000 on road 13 ");
     expect(foldText("sh!t")).toBe(" shit ");
     expect(compileTerms(["", "a", "*"]).pattern).toBeNull();
+  });
+
+  it("blocks emoji terms as written, whatever the skin tone, and never plain punctuation", () => {
+    setAdminBlockedTerms(["🍆", "🖕"]);
+    expect(isAllowedText("Fresh 🍆 at the market")).toBe(false);
+    expect(isAllowedText("🖕🏾 to you")).toBe(false);
+    expect(isAllowedText("Fresh 🍅 at the market")).toBe(true);
+    expect(isSymbolTerm("🍆")).toBe(true);
+    expect(isSymbolTerm("*")).toBe(false);
+    expect(isSymbolTerm("!!")).toBe(false);
+    setAdminBlockedTerms(["!!"]);
+    expect(isAllowedText("Lost cat!!")).toBe(true);
+  });
+
+  it("names the admin's word that matched, but never a built-in one", () => {
+    setAdminBlockedTerms(["olosho*", "ode buruku"]);
+    expect(firstMatch("you be oloshos", ["olosho*", "ode buruku"])).toBe("olosho*");
+    expect(explainBlocked("You be ODE  BURUKU")).toEqual({ blocked: true, source: "admin", term: "ode buruku" });
+    expect(explainBlocked("send nudes")).toEqual({ blocked: true, source: "built_in", term: null });
+    expect(explainBlocked("I go kill you")).toEqual({ blocked: true, source: "threat", term: null });
+    expect(explainBlocked("Lovely code review")).toEqual({ blocked: false, source: null, term: null });
+  });
+
+  it("tells an admin whether a sentence is refused, nudged or fine", () => {
+    setAdminBlockedTerms(["olosho*"]);
+    setAdminNudgeTerms(["ewu*", "😡"]);
+    expect(checkWords("You be olosho")).toMatchObject({ verdict: "blocked", source: "admin", term: "olosho*" });
+    expect(checkWords("See this ewus")).toMatchObject({ verdict: "nudge", nudge: { reasons: ["insult"], term: "ewu*" } });
+    expect(checkWords("Generator noise again 😡")).toMatchObject({ verdict: "nudge", nudge: { term: "😡" } });
+    expect(checkWords("You are stupid")).toMatchObject({ verdict: "nudge", nudge: { reasons: ["insult"], term: null } });
+    expect(checkWords("Lovely evening on Road 13")).toEqual({ verdict: "fine", source: null, term: null, nudge: null });
   });
 });

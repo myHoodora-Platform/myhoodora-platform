@@ -58,4 +58,28 @@ describe("Content filter", () => {
     await t.http.patch("/api/admin/settings").set(t.auth("filter-admin")).send({ blockedTerms: ["x".repeat(61)] }).expect(400);
     await t.http.patch("/api/admin/settings").set(t.auth("ada")).send({ blockedTerms: ["ashawo"] }).expect(403);
   });
+
+  it("admins add nudge words, emoji included, and can try a sentence before saving anything", async () => {
+    const admin = (body: object) => t.http.patch("/api/admin/settings").set(t.auth("filter-admin")).send(body);
+    const kind = async (text: string) => (await t.http.post("/api/moderation/check").set(t.auth("ada")).send({ text }).expect(200)).body;
+    const check = async (text: string) => (await t.http.post("/api/admin/settings/words/check").set(t.auth("filter-admin")).send({ text }).expect(200)).body;
+    expect(await kind("Your generator noise is 😡")).toEqual({ flagged: false, reasons: [] });
+    const saved = await admin({ nudgeTerms: [" 😡 ", "Ode Buruku"], blockedTerms: ["🍆"] }).expect(200);
+    expect(saved.body).toMatchObject({ nudgeTerms: ["😡", "ode buruku"], blockedTerms: ["🍆"] });
+    // A nudge, not a refusal: the post still goes through.
+    expect(await kind("Your generator noise is 😡")).toEqual({ flagged: true, reasons: ["insult"] });
+    await t.http.post("/api/posts").set(t.auth("ada")).send({ message: "Your generator noise is 😡" }).expect(201);
+    refused(await t.http.post("/api/posts").set(t.auth("ada")).send({ message: "Fresh 🍆 for you" }));
+    expect(await check("Fresh 🍆 for you")).toMatchObject({ verdict: "blocked", source: "admin", term: "🍆" });
+    expect(await check("You be ode  buruku")).toMatchObject({ verdict: "nudge", nudge: { reasons: ["insult"], term: "ode buruku" } });
+    expect(await check("send nudes")).toMatchObject({ verdict: "blocked", source: "built_in", term: null });
+    expect(await check("Lovely evening on Road 5")).toEqual({ verdict: "fine", source: null, term: null, nudge: null });
+    // A draft, before saving: it replaces the saved admin words for this check only.
+    const draft = (await t.http.post("/api/admin/settings/words/check").set(t.auth("filter-admin")).send({ text: "Lovely evening on Road 5", blockedTerms: ["Road 5"], nudgeTerms: [] }).expect(200)).body;
+    expect(draft).toMatchObject({ verdict: "blocked", source: "admin", term: "road 5" });
+    expect((await t.http.post("/api/admin/settings/words/check").set(t.auth("filter-admin")).send({ text: "Fresh 🍆", blockedTerms: [] }).expect(200)).body.verdict).toBe("fine");
+    await t.http.post("/api/admin/settings/words/check").set(t.auth("ada")).send({ text: "hi" }).expect(403);
+    await admin({ nudgeTerms: [], blockedTerms: [] }).expect(200);
+  });
 });
+
