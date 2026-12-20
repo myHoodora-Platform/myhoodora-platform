@@ -16,6 +16,8 @@ const PLAY_MS = 8_000;
  * sparkles, or a fireworks burst. Never covers or blocks anything (pointer-events: none), stops after a
  * few seconds, honours "reduce motion" and the person's Festive effects switch.
  */
+export { CSS as LIGHTS_CSS };
+
 export function SeasonLayer() {
   const { season, effects, reducedMotion } = useSeason();
   if (!season || !effects || season.effect === "none") return null;
@@ -50,15 +52,31 @@ const CSS = `
 /** A wire with bulbs, draped in shallow loops across the width. */
 function Lights({
   season,
-  still,
-  small,
+  ...rest
 }: {
   season: Season;
   still?: boolean;
   small?: boolean;
 }) {
-  const colours = SEASON_PALETTES[season.accent];
-  const n = small ? 18 : 28;
+  return <LightString colours={SEASON_PALETTES[season.accent]} {...rest} />;
+}
+
+/** The same string of bulbs, in any colours: also the festive campaign's, over the sign-in pages. */
+export function LightString({
+  colours,
+  still,
+  small,
+  count,
+  className,
+}: {
+  colours: readonly string[];
+  still?: boolean;
+  small?: boolean;
+  /** How many bulbs, and the svg's size: for a string sized to its width rather than stretched. */
+  count?: number;
+  className?: string;
+}) {
+  const n = count ?? (small ? 18 : 28);
   const [playing, setPlaying] = useState(!still);
   useEffect(() => {
     if (still) return;
@@ -69,7 +87,7 @@ function Lights({
     <svg
       viewBox={`0 0 ${n * 40} 30`}
       preserveAspectRatio="none"
-      className={small ? "h-3 w-full opacity-80" : "h-5 w-full"}
+      className={className ?? (small ? "h-3 w-full opacity-80" : "h-5 w-full")}
     >
       <path
         d={Array.from(

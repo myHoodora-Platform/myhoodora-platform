@@ -83,6 +83,15 @@ const MANIFEST = {
     quality: 82,
   },
 
+  // Shared invite links, all year: three friends waving at the camera (Pexels licence)
+  "share-wave": {
+    url: "https://images.pexels.com/photos/8910365/pexels-photo-8910365.jpeg?auto=compress&cs=tinysrgb&w=2400",
+    credit: "Antoni Shkraba",
+    creditUrl: "https://www.pexels.com/photo/portrait-of-people-smiling-8910365/",
+    width: 2400,
+    quality: 86,
+  },
+
   // Careers hero: two colleagues working together in a co-working space
   "careers-team": {
     url: "https://images.unsplash.com/photo-1531482615713-2afd69097998?q=90&w=1800&auto=format&fit=crop",
