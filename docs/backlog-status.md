@@ -129,6 +129,15 @@ Agreed 17 Nov: these go with the next release, not the Hood activation PR.
 | Revoke Apple sign-in when an account is deleted | ⬜ todo (18 Nov), **needed for the App Store** | Apple requires apps with Sign in with Apple to revoke the person's Apple token when they delete their account (account deletion rules, guideline 5.1.1(v)). Needs a "Sign in with Apple" key (.p8) from Certificates, Identifiers & Profiles → Keys. At sign-in the app sends Apple's authorisation code, and the API exchanges it for a refresh token, stored encrypted. On deletion the API calls Apple's `auth/revoke`. Reviewers rarely test it, but it's required. Details: `docs/mobile/app-store-release.md` section 1 |
 | Two app versions in the wild | ⬜ ongoing | Updates follow the app version. Until most people have 1.0.1, a quick fix is published twice: from a 1.0.0 checkout and from 1.0.1 |
 
+## Privacy policy update (to do later, noted 18 December 2026)
+
+Not done yet, on purpose: a new privacy version asks every member to accept it again (docs/compliance/legal-versions.md). When it's written, it must cover:
+
+- [ ] **Our own analytics** (contract §59): actions (posted, reacted, messaged, searched…) recorded for everyone as part of running the service, tagged with the person's "Help improve myHoodora" answer; screens and time on them only after a yes; every yes and no logged (who, when, platform, policy, where); linked to the account; kept 13 months; deleted with the account; staff see counts, and owner and admins can see one person's timeline and who said no, with every look audited.
+- [ ] **Activity emails and the digest** (contract §58).
+- [ ] **Feature flags and experiments**, if used on people (which version someone sees is recorded with their account).
+- [ ] Raise `ANALYTICS_POLICY_VERSION` with it, so everyone is asked "Help improve myHoodora?" again under the new wording.
+
 ## Known issues left open
 
 - `test/security.e2e-spec.ts` now and then drops a connection ("socket hang up" / ECONNRESET in the web-session-cookie tests), roughly 1 run in 3–6 even on its own; on a busy machine the rest of that suite then times out. Seen 17 Nov; not from the Hood activation work (it touches neither session cookies nor the outage simulation). Run the suite on its own to confirm a failure there before suspecting a change.

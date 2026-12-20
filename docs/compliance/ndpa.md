@@ -10,7 +10,7 @@ This is an engineering record, not legal advice. Before launch, a DPCO or lawyer
 | 2 | Account deletion really deletes | ✅ Built; needs `DATA_DELETION_MODE=live` in production |
 | 3 | Cross-border transfers (s.41–43) | ⚠️ Documented below; signed vendor terms to be filed |
 | 4 | Cookies and trackers | ✅ Essential only, so no banner is needed |
-| 5 | Email | ✅ Service email only, sender identified; marketing rules for later |
+| 5 | Email | ⚠️ News email built, opt-in with one-tap unsubscribe; add the registered address and update the privacy policy before the first send |
 | 6 | Privacy notice and rights | ✅ Updated; registered address still to add |
 | 7 | Minimisation and retention | ✅ Mostly; see open items |
 | 8 | Breach response | 📋 Plan below; contacts to fill in |
@@ -88,12 +88,16 @@ Rule for later: anything non-essential (analytics, ads SDKs, session replay, Fir
 
 **App usage analytics follows this rule** (Privacy Policy 2026-11-07). Firebase Analytics is off in `firebase.json` and starts only in production builds after a yes on the feed card ("No thanks" and "Yes, I'll help" look the same). Settings → Privacy → "Help improve myHoodora" turns it off again, which also calls `resetAnalyticsData`. After a no, the app asks again once the days set in Admin → Settings → Platform have passed (default 180, the six-month benchmark European regulators use; 0 never), and asks everyone again when a privacy version changes analytics (`ANALYTICS_POLICY_VERSION`). A yes is never re-asked for time alone. Proof of consent (choice, time, privacy-policy version) is kept on the phone (`core/analytics`, `analytics.consent.v1`), because the choice is per install, like the data. No uid is ever sent, so nothing in Google's data links to an account. In the Firebase console (Analytics → Data retention), keep retention at 14 months or less, as the policy says.
 
+**Our own analytics** (18 December 2026, contract §59) follows the same rule for screens. Screen views, time on screen and session starts are counted only after the same yes (actions are a service record, see §7): in the app, the existing choice above; on the web, a one-time feed card ("No thanks" and "Yes, I'll help" look the same) and Settings → Privacy → "Help improve myHoodora", with proof of consent kept in the browser (`mh-usage-analytics.v1`: choice, time, policy version). A no drops anything not yet sent. Unlike Firebase, these rows carry the account's uid. That lets staff answer support and safety cases, and lets the data be deleted with the account. They never leave our database.
+
 ## 5. Email
 
-Everything sent today is a service email (confirm email, account actions, notification emails the person switched on, support replies, business-application updates). Every email now ends with the sender's name and contact address, and account emails say where to change which emails you get.
+Until the first news email goes out, everything sent is a service email (confirm email, account actions, notification emails the person switched on, support replies, business-application updates). Every email now ends with the sender's name and contact address, and account emails say where to change which emails you get.
 
 - The business form's "Email me when Local Ads launch" box is **never pre-ticked** (it used to be when arriving from the ads page).
-- Before any marketing email, including a "we launched" email: separate opt-in, a one-click unsubscribe (link plus `List-Unsubscribe` and `List-Unsubscribe-Post` headers) honoured at once and permanently, a stored consent record, and the registered address in the footer.
+- Any marketing email, including a "we launched" email, needs: separate opt-in, a one-click unsubscribe (link plus `List-Unsubscribe` and `List-Unsubscribe-Post` headers) honoured at once and permanently, a stored consent record, and the registered address in the footer.
+- **News by email** (14 December 2026, contract §52) has the first three. It's off for everyone until they say yes in Settings or on the feed card, and only for a confirmed address. The consent record is the last 20 answers with time and route (`users.newsEmailRecords`). A spam complaint or dead address also turns it off. Don't import existing members as subscribers.
+- **Before the first send:** add the registered address to the footer, and update the privacy policy, which says news email isn't sent yet (steps in [legal-versions.md](./legal-versions.md)).
 
 ## 6. Privacy notice and rights
 
@@ -111,7 +115,18 @@ Still missing against s.27: the registered address.
 
 ## 7. Minimisation and retention
 
-No date of birth, phone or ID is collected from members. Location history is capped at the last 10 checks. Open: put a TTL on email delivery records, ad events and job records, and set a log-retention period with the hosting providers.
+No date of birth, phone or ID is collected from members. Location history is capped at the last 10 checks.
+
+Added 14 December 2026 (contract §51), none of it shown to other members:
+
+- **Daily activity** (`daily_activity`, `users.lastSeenAt`): that a signed-in person came that day and on which platform, with their Hood. Never what they looked at. Kept 400 days, deleted with the account.
+- **Push taps** (`push_opens`): that a person opened a push, kept 180 days, deleted with the account. The figures per push hold counts only.
+- **Greetings seen** (`greeting_views`): that a person saw a festive greeting and whether they pressed its button, so it shows once. Kept 180 days, deleted with the account.
+- **Starting a chat** lists verified neighbours of the same Hood by name. Blocks apply, and people whose messaging setting is "nobody" or "contacts" aren't listed.
+
+- **Analytics events** (`analytics_events`, 18 December 2026, contract §59): actions (posted, commented, reacted, sent a message, searched and so on: the name, time, platform and Hood, and a post's category, never any text) are recorded for everyone as part of running the service, like daily activity, each tagged with the person's "Help improve myHoodora" answer (`consent: yes | no | unset`, from the `X-Analytics` header). Screen views and time on them are recorded only after a yes (§4). Every answer is logged (`analytics_consents`: who, yes or no, platform, policy version, where, when), deleted with the account. The card and the Settings switch say what the yes covers: "which screens you open and how long you stay". **The privacy policy must say actions are recorded either way** before this goes live (open item below). Kept 13 months (TTL), deleted with the account. Staff see counts. One person's timeline is for owner and admins only, needs a written reason, and every look is audited.
+
+ Open: put a TTL on email delivery records, ad events and job records, and set a log-retention period with the hosting providers.
 
 ## 8. Breach response
 
@@ -139,6 +154,7 @@ Secrets are server-side only. The web bundle holds only Firebase's public config
 - [ ] Replace or pay for ip-api.com: the free tier is for non-commercial use only and is plain HTTP, so the visitor's IP crosses the internet unencrypted. On Vercel it's only a fallback (Vercel's own geo headers come first) (§3).
 - [ ] MFA on staff sign-in in the product (today only vendor consoles), then the policy can say so (§9).
 - [ ] TTLs and log retention (§7).
+- [ ] Privacy policy (see backlog-status.md, "Privacy policy update"): describe our own analytics (actions for everyone tagged with the answer, screens after a yes, answers logged, linked to the account, 13 months, staff access audited), the activity emails and the digest (contract §58, §59). A new privacy version triggers the re-acceptance gate (legal-versions.md); raise `ANALYTICS_POLICY_VERSION` with it so everyone is asked again.
 - [ ] Breach contacts (§8). MFA on staff accounts (§9).
 - [ ] Register with the NDPC if myHoodora is a controller "of major importance".
 
