@@ -163,7 +163,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // The Alerts map: MapLibre with OpenFreeMap tiles, as on the web. No API key.
     "@maplibre/maplibre-react-native",
     // Firebase's Apple SDK ships only through Swift Package Manager, which needs dynamic frameworks.
-    ["expo-build-properties", { ios: { useFrameworks: "dynamic" } }],
+    // Scene support: iOS 27 closes apps built with Xcode 27 at launch without it. Built in from SDK 58.
+    ["expo-build-properties", { ios: { useFrameworks: "dynamic", enableSceneSupport: true } }],
     ...firebaseAnalyticsPlugins,
     ...googleSignInPlugin,
     sentryPlugin,
