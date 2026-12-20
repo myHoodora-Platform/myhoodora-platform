@@ -1,5 +1,6 @@
 "use client";
 
+import { LinkedText } from "@/components/shared/linked-text";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -191,7 +192,7 @@ export function ListingDetail({ id }: { id: string }) {
           {listing.description && (
             <section className="space-y-1">
               <h2 className="text-sm font-bold">Details</h2>
-              <p className="text-[15px] whitespace-pre-wrap text-foreground/90">{listing.description}</p>
+              <p className="text-[15px] whitespace-pre-wrap text-foreground/90"><LinkedText text={listing.description} /></p>
             </section>
           )}
 

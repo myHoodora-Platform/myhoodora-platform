@@ -261,7 +261,8 @@ export function ConversationThread({ id }: { id: string }) {
   const pins = convo.pins ?? [];
 
   return (
-    <>
+    // Someone's conversation: taps here keep only the element type (lib/analytics/usage.ts).
+    <div data-private data-area="chat" className="contents">
       {/* Header */}
       <div className="flex items-center gap-3 border-b border-border p-3">
         <Link href={ROUTES.inbox} aria-label="Back to messages" className="flex size-10 items-center justify-center rounded-full hover:bg-muted lg:hidden">
@@ -432,6 +433,6 @@ export function ConversationThread({ id }: { id: string }) {
         }}
       />
       <ReportDialog open={reporting} onOpenChange={setReporting} target={{ targetType: "message", targetId: id }} />
-    </>
+    </div>
   );
 }

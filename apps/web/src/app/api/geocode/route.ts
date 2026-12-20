@@ -4,6 +4,7 @@ import { CITY_FALLBACK_PARAM } from "@myhoodora/api-contract/lookups";
 import { getCoverage } from "@/lib/api/coverage";
 import { API_BASE_URL } from "@/lib/api/config";
 import { geocodingProvider, type AddressParts, type GeocodeOptions } from "@/lib/geocoding";
+import { findOwnHood, withinOwnHood } from "@/lib/geocoding/own-hood";
 
 /** Per part. The API keeps the whole address to 200 characters. */
 const PART_MAX = 100;
@@ -58,6 +59,8 @@ function logOutcome(outcome: GeocodeOutcome, { city, area }: Pick<AddressParts, 
  * same name elsewhere. `{ lat, lng, precision, basis }`; precision "area" means the street wasn't found
  * there. With `fallback=city` (onboarding) and the flag on, an address whose street and area are both
  * unknown, in a city we're live in, gets the city's middle (`basis: "city"`) instead of 404.
+ * An area that is one of our own Hoods' names, in that city, is never "not found": the street if the
+ * geocoder finds it inside the Hood, else the Hood's middle (`precision: "area"`), whatever the geocoder says.
  */
 export async function GET(request: NextRequest) {
   const refused = await guardLookup(request, "geocode");
@@ -72,8 +75,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Address is too long" }, { status: 400 });
   }
 
+  const own = await findOwnHood(parts);
   try {
-    const result = await geocodingProvider.geocode(parts, { cityFallback: await cityFallback(params, parts.city) });
+    const found = await geocodingProvider.geocode(parts, { cityFallback: own ? undefined : await cityFallback(params, parts.city) }).catch((err: unknown) => {
+      // Our Hood is answer enough when the geocoder fails.
+      if (own) return null;
+      throw err;
+    });
+    const result = own ? withinOwnHood(own, found) : found;
     if (!result) {
       logOutcome("not_found", parts);
       return NextResponse.json({ error: "Address not found" }, { status: 404 });

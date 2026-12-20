@@ -1,5 +1,6 @@
 "use client";
 
+import { LinkedText } from "@/components/shared/linked-text";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowDown, Ban, FileText, Forward, Loader2, Paperclip, RotateCw, SendHorizontal, X } from "lucide-react";
 import { cn } from "@myhoodora/ui/utils";
@@ -199,7 +200,7 @@ export function ChatMessageList({
                     </div>
                   ) : null}
                   {m.documents?.length ? <DocumentLinks documents={m.documents} mine={m.mine} /> : null}
-                  {m.body ? <p className="whitespace-pre-wrap">{m.body}</p> : null}
+                  {m.body ? <p className="whitespace-pre-wrap [overflow-wrap:anywhere]"><LinkedText text={m.body} onColour={m.mine} /></p> : null}
                   <p className={cn("mt-0.5 text-right text-[11px]", m.mine && !m.state ? "text-primary-foreground/70" : "text-muted-foreground")}>
                     {m.state === "sending" ? "Sending…" : m.state === "failed" ? "Not sent" : `${m.edited && !m.deleted ? "Edited · " : ""}${clock(m.at)}`}
                   </p>

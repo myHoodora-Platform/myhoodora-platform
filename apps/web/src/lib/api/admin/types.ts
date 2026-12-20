@@ -41,8 +41,12 @@ export type Capability =
   | "feedback.manage"
   | "content.manage"
   | "engagement.manage"
+  /** Owner only: unlock the festive prize tier. */
+  | "rewards.unlock"
   /** Owner only: grant or revoke admin/owner. */
-  | "team.manage.admins";
+  | "team.manage.admins"
+  /** Owner and admins: one person's activity timeline in Admin → Analytics, with a reason (audited). */
+  | "analytics.person";
 
 export interface AdminSession {
   uid: string;
@@ -173,6 +177,8 @@ export interface AdminNeighbour extends NeighbourSummary {
   restrictedUntil?: string;
   joinedAt: string;
   lastActiveAt?: string;
+  /** Left out of insights and the campaign's scores. */
+  testAccount?: boolean;
   counts: { posts: number; reportsAgainst: number; reportsFiled: number };
 }
 
@@ -378,7 +384,7 @@ export interface InboxThread {
   updatedAt: string;
 }
 
-export type BroadcastAudience = { type: "all" } | { type: "hood"; hoodIds: string[] } | { type: "user"; uids: string[] };
+export type BroadcastAudience = { type: "all" } | { type: "unverified" } | { type: "hood"; hoodIds: string[] } | { type: "user"; uids: string[] };
 
 export interface Broadcast {
   id: string;
@@ -393,7 +399,25 @@ export interface Broadcast {
   status?: "sending" | "sent" | "failed";
   /** Notifications written so far (equals `reach` once sent). */
   delivered?: number;
+  channels?: BroadcastChannel[];
+  href?: string;
+  /** Opened in someone's notifications list. */
+  read?: number;
+  push?: { devices: number; handedOver: number; opened: number };
+  email?: {
+    /** Stays "sending" when the day's email limit is reached: the rest go the next morning. */
+    status: "sending" | "sent";
+    reach: number;
+    sent: number;
+    delivered: number;
+    bounced: number;
+    complained: number;
+    failed: number;
+  } | null;
 }
+
+/** "app": the notifications list and a push. "email": only people who said yes to news by email. */
+export type BroadcastChannel = "app" | "email";
 
 // ── Insights, team, settings ────────────────────────────────────────────────
 
@@ -439,6 +463,12 @@ export interface PlatformSettings {
   appStoreStatus: Record<"android" | "ios", AppStoreStatus>;
   /** Admins' extra words and phrases the content filter refuses (the built-in ones aren't listed). "word*" also covers longer words starting with it. */
   blockedTerms: string[];
+  /** Admins' extra Kindness Reminder words: the writer is asked to think again and can still post. */
+  nudgeTerms: string[];
+  /** Sites people can't link to: posts, comments and messages linking there are refused, and they get no preview card. Bare names; each covers its subdomains. */
+  blockedSites?: string[];
+  /** The neighbourhood digest email is being sent (contract §58). */
+  digestOn?: boolean;
   /** "Get the app" prompts on the mobile website (contract §43). */
   appPrompts?: import("@myhoodora/api-contract/app-config").AppPrompts;
 }
@@ -518,3 +548,12 @@ export interface HoodSpread {
   emptyHoods: { id: string; name: string; city: string; state: string }[];
 }
 
+
+/** `POST /admin/settings/words/check`: what a sentence would meet. */
+export interface WordsCheck {
+  verdict: "blocked" | "nudge" | "fine";
+  source: "built_in" | "admin" | "threat" | null;
+  /** The admin's blocked word that matched (built-in words aren't named). */
+  term: string | null;
+  nudge: { reasons: ("insult" | "threat" | "shouting")[]; term: string | null } | null;
+}

@@ -129,6 +129,7 @@ export async function createPost(
     mediaUrls: input.mediaUrls?.length ? input.mediaUrls.slice(0, 10) : undefined,
     clientId: input.clientId,
     ...(input.meta.category === "alert" && input.location && { location: input.location }),
+    ...(input.linkPreview === false && { linkPreview: false }),
   };
   if (isLive("posts.create")) {
     const doc = await apiFetch<ApiPost>(user, "/posts", { method: "POST", json: payload });

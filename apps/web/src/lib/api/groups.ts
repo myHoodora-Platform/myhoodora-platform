@@ -256,6 +256,16 @@ export function invitedUids(groupId: string): string[] {
   return invitesStore()[groupId] ?? [];
 }
 
+export const NEIGHBOURS_PAGE = 50;
+
+/** live: GET /users/search?messageable=true. Everyone in your Hood you can message, A to Z, a page at a time. */
+export async function listNeighbours(user: User, skip = 0) {
+  if (!isLive("groups")) return skip ? [] : searchNeighbours(user, "");
+  const people = await apiFetch<typeof MOCK_NEIGHBOURS>(user, `/users/search?messageable=true&limit=${NEIGHBOURS_PAGE}&skip=${skip}`);
+  people.forEach(rememberAuthor);
+  return people;
+}
+
 /** live: GET /users/search?q&neighborhoodId (people you can invite). */
 export async function searchNeighbours(user: User, query: string) {
   if (isLive("groups")) {

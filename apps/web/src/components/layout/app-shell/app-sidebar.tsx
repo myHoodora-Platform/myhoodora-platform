@@ -2,18 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Plus, UserPlus } from "lucide-react";
+import { PartyPopper, Plus, UserPlus } from "lucide-react";
 import { cn } from "@myhoodora/ui/utils";
 import { useComposer } from "@/features/feed/composer-context";
 import { navTourId } from "@/features/tour/placement";
 import { ROUTES } from "@/lib/routes";
 import { GetTheAppCard } from "@/features/app-prompts/get-the-app-card";
+import { useCampaignBanner } from "@/features/campaign/use-campaign";
 import { PRIMARY_NAV, isNavActive } from "./navigation";
 
 /** Desktop left nav (≥1024px). Mobile uses MobileTabBar instead. */
 export function AppSidebar() {
   const pathname = usePathname();
   const { openComposer } = useComposer();
+  const campaign = useCampaignBanner();
 
   return (
     <aside className="sticky top-[72px] hidden max-h-[calc(100dvh-72px)] w-[232px] shrink-0 flex-col self-start overflow-y-auto py-6 lg:flex">
@@ -61,6 +63,13 @@ export function AppSidebar() {
         <UserPlus className="size-5" aria-hidden />
         Invite neighbours
       </Link>
+
+      {campaign && (
+        <Link href={ROUTES.festive} aria-current={pathname === ROUTES.festive ? "page" : undefined} className="mt-3 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-semibold hover:bg-muted">
+          <PartyPopper className="size-5 shrink-0 text-primary" aria-hidden />
+          <span className="min-w-0 leading-tight">{campaign.title}</span>
+        </Link>
+      )}
 
       <div className="mt-6 space-y-1 px-3 text-[15px] font-medium text-foreground/80">
         <Link href={ROUTES.settings} className="block py-1.5 hover:underline">

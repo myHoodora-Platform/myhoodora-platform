@@ -3,9 +3,12 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { shareNote } from "@myhoodora/api-contract/invites";
+import { clampParts, linkParts } from "@myhoodora/api-contract/links";
 import Link from "next/link";
 import { CalendarDays, CheckCircle2, HandHeart, MapPin, MessageCircle, Pin, Share2 } from "lucide-react";
 import { cn } from "@myhoodora/ui/utils";
+import { LinkedText } from "@/components/shared/linked-text";
+import { LinkPreviewCard } from "@/components/shared/link-preview-card";
 import { PhotoGallery } from "@/components/shared/photo-gallery";
 import { AuthorBadge } from "@/components/shared/author-badge";
 import { UserAvatar } from "@/components/shared/user-avatar";
@@ -48,11 +51,16 @@ export function PostCard({ post, onReact, onDelete, variant = "feed" }: PostCard
   const category = categoryDef(meta.category);
 
   const [expanded, setExpanded] = useState(variant === "detail");
-  const isLong = post.message.length > CLAMP_CHARS;
+  const parts = linkParts(post.message);
+  const clamped = clampParts(parts, CLAMP_CHARS);
+  const isLong = clamped.clipped;
   const postHref = ROUTES.post(post._id);
 
   return (
     <article
+      // Taps in here keep only the element type, unless a control names itself (data-track): it's someone's post.
+      data-private
+      data-area="post"
       aria-labelledby={`post-${post._id}-author`}
       className={cn(
         "overflow-hidden rounded-2xl border border-border bg-card shadow-xs",
@@ -154,10 +162,11 @@ export function PostCard({ post, onReact, onDelete, variant = "feed" }: PostCard
             meta.category === "poll" && "font-semibold text-foreground",
           )}
         >
-          {expanded || !isLong ? post.message : `${post.message.slice(0, CLAMP_CHARS).trimEnd()}… `}
+          {expanded || !isLong ? <LinkedText parts={parts} /> : <><LinkedText parts={clamped.parts} />… </>}
           {!expanded && isLong && (
             <button
               type="button"
+              data-track="post see more"
               onClick={() => setExpanded(true)}
               className="font-semibold text-primary hover:underline"
             >
@@ -167,6 +176,7 @@ export function PostCard({ post, onReact, onDelete, variant = "feed" }: PostCard
         </div>
 
         {meta.category === "poll" && <PollCard post={post} />}
+        {post.linkPreview && !post.mediaUrls.length && <LinkPreviewCard preview={post.linkPreview} />}
       </div>
 
       <PhotoGallery urls={post.mediaUrls} aspects={post.mediaAspects} className="border-y border-border" />
@@ -198,6 +208,7 @@ export function PostCard({ post, onReact, onDelete, variant = "feed" }: PostCard
         </Link>
         <button
           type="button"
+          data-track="post share"
           onClick={() =>
             void shareLink(postHref, post.message).then(() => {
               const note = shareNote(post, author.neighborhoodName);

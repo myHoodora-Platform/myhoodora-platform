@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CheckCircle2, Flag, Link2, MoreHorizontal, Trash2 } from "lucide-react";
+import { CheckCircle2, Flag, Link2, Link2Off, MoreHorizontal, Trash2 } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,6 +15,7 @@ import { ReportDialog } from "@/components/shared/report-dialog";
 import { useAuth } from "@/context/AuthContext";
 import { isActiveAlert } from "@/features/alerts/lifecycle";
 import { resolveAlert } from "@/lib/api/alerts";
+import { setPostLinkPreview } from "@/lib/api/links";
 import { ROUTES } from "@/lib/routes";
 import { errorMessage } from "@/lib/api/client";
 import type { Post } from "@/lib/api/types";
@@ -45,6 +46,16 @@ export function PostMenu({ post, isOwn, onDelete, redirectAfterDelete }: PostMen
       toast.success("Marked as resolved. Thanks for the update!");
     } catch (err) {
       toast.error(errorMessage(err, "Couldn't update the alert."));
+    }
+  };
+
+  const removeLinkPreview = async () => {
+    if (!user) return;
+    try {
+      upsertPost(await setPostLinkPreview(user, post._id, false));
+      toast.success("Link preview removed.");
+    } catch (err) {
+      toast.error(errorMessage(err, "Couldn't remove the preview."));
     }
   };
 
@@ -83,6 +94,12 @@ export function PostMenu({ post, isOwn, onDelete, redirectAfterDelete }: PostMen
             <DropdownMenuItem onSelect={() => void markResolved()}>
               <CheckCircle2 className="size-4" />
               Mark as resolved
+            </DropdownMenuItem>
+          )}
+          {isOwn && post.linkPreview && (
+            <DropdownMenuItem onSelect={() => void removeLinkPreview()}>
+              <Link2Off className="size-4" />
+              Remove link preview
             </DropdownMenuItem>
           )}
           {isOwn ? (

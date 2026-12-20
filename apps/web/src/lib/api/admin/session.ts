@@ -20,6 +20,7 @@ export const ROLE_CAPABILITIES: Record<AdminRole, Capability[]> = {
     "settings.manage",
     "ads.manage",
     "feedback.manage",
+    "analytics.person",
   ],
   owner: [
     "moderation.act",
@@ -33,6 +34,8 @@ export const ROLE_CAPABILITIES: Record<AdminRole, Capability[]> = {
     "ads.manage",
     "feedback.manage",
     "team.manage.admins",
+    "rewards.unlock",
+    "analytics.person",
   ],
 };
 

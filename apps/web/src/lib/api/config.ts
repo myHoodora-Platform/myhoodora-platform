@@ -76,6 +76,8 @@ export const ENDPOINTS = {
   "admin.inbox": "live",
   "admin.broadcasts": "live",
   "admin.insights": "live",
+  // Admin → Analytics: first-party product analytics (contract §59). Live only.
+  "admin.analytics": "live",
   "admin.team": "live",
   "admin.settings": "live",
   // Sponsored items in the feed (contract §32). No preview data: the pages say the live API is needed.
