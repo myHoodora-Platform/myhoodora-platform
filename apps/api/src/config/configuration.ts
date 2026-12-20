@@ -79,6 +79,11 @@ export default () => ({
     resendWebhookSecret: process.env.RESEND_WEBHOOK_SECRET?.trim() || undefined,
     from: process.env.MAIL_FROM ?? "myHoodora <hello@myhoodora.com>",
     replyTo: process.env.MAIL_REPLY_TO || undefined,
+    /**
+     * News emails sent in any 24 hours (NEWS_EMAILS_PER_DAY); the rest wait for the next morning. Resend's free
+     * plan stops at 100 emails a day for everything, sign-up confirmations included. Raise it with a paid plan.
+     */
+    newsPerDay: positiveInt(process.env.NEWS_EMAILS_PER_DAY, 60),
   },
 
   /** Address lookup outcomes from the web server (contract §49). */

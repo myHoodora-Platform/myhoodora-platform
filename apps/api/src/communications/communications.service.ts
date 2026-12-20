@@ -16,7 +16,12 @@ export interface SendEmailInput {
   /** Same key → sent at most once (ours + Resend's 24 h window). */
   idempotencyKey: string;
   metadata?: Record<string, string>;
+  /** Extra message headers (List-Unsubscribe). */
+  headers?: Record<string, string>;
 }
+
+/** Told when an address turns out to be dead, or its owner marked us as spam. */
+export type UndeliverableListener = (uid: string, type: string, status: "bounced" | "complained") => Promise<void>;
 
 /** Delivery states that can't be overwritten by a later, less final event. */
 const FINAL: CommunicationStatus[] = ["bounced", "complained", "failed", "suppressed"];
@@ -49,6 +54,7 @@ const EVENT_STATUS: Record<string, CommunicationStatus | undefined> = {
 @Injectable()
 export class CommunicationsService implements OnModuleInit {
   private readonly logger = new Logger(CommunicationsService.name);
+  private readonly undeliverable: UndeliverableListener[] = [];
 
   constructor(
     @Inject(EMAIL_PROVIDER) private readonly email: EmailProvider,
@@ -62,6 +68,10 @@ export class CommunicationsService implements OnModuleInit {
       name: "communications",
       purge: async (uid, dryRun) => ({ communications: dryRun ? await this.comms.countDocuments({ uid }).exec() : (await this.comms.deleteMany({ uid }).exec()).deletedCount }),
     });
+  }
+
+  onUndeliverable(listener: UndeliverableListener): void {
+    this.undeliverable.push(listener);
   }
 
   async sendEmail(input: SendEmailInput): Promise<CommunicationDocument | null> {
@@ -95,6 +105,7 @@ export class CommunicationsService implements OnModuleInit {
         html: input.email.html,
         text: input.email.text,
         idempotencyKey: input.idempotencyKey,
+        ...(input.headers && { headers: input.headers }),
         tags: [{ name: "type", value: input.type.replace(/[^a-zA-Z0-9_-]/g, "_") }],
       });
       row.providerMessageId = providerMessageId;
@@ -134,6 +145,8 @@ export class CommunicationsService implements OnModuleInit {
     const res = await this.comms
       .updateOne({ _id: row._id, processedEventIds: { $ne: eventId } }, { $set: update, $push: { processedEventIds: { $each: [eventId], $slice: -50 } } })
       .exec();
-    return res.modifiedCount ? "applied" : "duplicate";
+    if (!res.modifiedCount) return "duplicate";
+    if (row.uid && (status === "bounced" || status === "complained")) for (const tell of this.undeliverable) await tell(row.uid, row.type, status);
+    return "applied";
   }
 }

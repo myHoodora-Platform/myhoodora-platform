@@ -34,13 +34,26 @@ describe("ExpoPushAdapter", () => {
     expect(outcomes).toHaveLength(150);
     expect(outcomes[1]).toEqual({ ok: false, unregistered: true, error: "DeviceNotRegistered" });
     expect(outcomes[101]).toEqual({ ok: false, unregistered: true, error: "DeviceNotRegistered" });
-    expect(outcomes[0]).toEqual({ ok: true });
+    expect(outcomes[0]).toEqual({ ok: true, ticketId: "t0" });
+  });
+
+  it("reads receipts, leaving out the ones that aren't ready", async () => {
+    const fetchImpl = jest.fn(async () => Response.json({ data: { a: { status: "ok" }, b: { status: "error", details: { error: "DeviceNotRegistered" } } } })) as unknown as typeof fetch;
+    const receipts = await new ExpoPushAdapter(undefined, fetchImpl).receipts(["a", "b", "later"]);
+    expect([...receipts]).toEqual([["a", { ok: true }], ["b", { ok: false, unregistered: true, error: "DeviceNotRegistered" }]]);
   });
 
   it("without an access token sends no Authorization header", async () => {
     const { calls, fetchImpl } = expo((body) => Response.json({ data: body.map(() => ({ status: "ok" })) }));
     await new ExpoPushAdapter(undefined, fetchImpl).send([{ token: TOKEN, title: "Hi" }]);
     expect(calls[0]!.headers.Authorization).toBeUndefined();
+  });
+
+  it("sends a picture only when there is one", async () => {
+    const { calls, fetchImpl } = expo((body) => Response.json({ data: body.map(() => ({ status: "ok" })) }));
+    await new ExpoPushAdapter(undefined, fetchImpl).send([{ token: TOKEN, title: "Hi", image: "https://example.com/a.jpg" }, { token: TOKEN, title: "Hi" }]);
+    expect(calls[0]!.body[0]).toMatchObject({ richContent: { image: "https://example.com/a.jpg" } });
+    expect(calls[0]!.body[1]).not.toHaveProperty("richContent");
   });
 
   it("an HTTP error or a network failure fails the batch without calling the tokens dead", async () => {

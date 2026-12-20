@@ -26,6 +26,7 @@ export class ResendEmailAdapter implements EmailProvider {
         text: message.text,
         replyTo: this.replyTo,
         tags: message.tags,
+        ...(message.headers && { headers: message.headers }),
       },
       { idempotencyKey: message.idempotencyKey },
     );
