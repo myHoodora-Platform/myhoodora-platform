@@ -47,6 +47,19 @@ class LookupOutcomeDto {
   @IsString() @MaxLength(100) area!: string;
 }
 
+class HoodByNameQuery {
+  @IsString() @MaxLength(100) name!: string;
+  @IsString() @MaxLength(100) city!: string;
+}
+
+/** An open, real Hood whose name is what someone typed as their area, in the city they typed. */
+export interface HoodPlace {
+  name: string;
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+}
+
 class LookupOutcomesQuery {
   /** Days back, today included (default 30, at most 180). */
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(KEEP_DAYS) days?: number;
@@ -83,6 +96,20 @@ export class LookupOutcomesService {
         { upsert: true },
       )
       .exec();
+  }
+
+  /**
+   * Our own Hood by the name someone typed as their area, before the geocoder is believed: it may not
+   * know the place ("Masifa", Ogbomoso) or know another of that name. Open and real (no store-review
+   * demo Hoods), and in the city they typed. Null otherwise.
+   */
+  async hoodByName(name: string, city: string): Promise<HoodPlace | null> {
+    const exact = (s: string) => new RegExp(`^\\s*${key(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")}\\s*$`, "i");
+    const hood = await this.hoods
+      .findOne({ name: exact(name), city: exact(city), $or: [{ status: "active" }, { status: { $exists: false }, isActive: { $ne: false } }], reviewDemo: { $ne: true }, "location.coordinates.1": { $exists: true } }, { name: 1, location: 1, radiusMeters: 1 })
+      .lean<{ name: string; location: { coordinates: [number, number] }; radiusMeters: number }>()
+      .exec();
+    return hood ? { name: hood.name, lng: hood.location.coordinates[0], lat: hood.location.coordinates[1], radiusMeters: hood.radiusMeters } : null;
   }
 
   async report(days = 30, now = new Date()): Promise<LookupOutcomeReport> {
@@ -140,12 +167,38 @@ export class InternalLookupOutcomesController {
   @Post()
   @HttpCode(HttpStatus.NO_CONTENT)
   async count(@Headers("x-lookup-key") given: string | undefined, @Body() body: LookupOutcomeDto): Promise<void> {
-    const expected = this.config.get<string>("lookups.outcomesKey");
-    if (!expected) throw new ServiceUnavailableException("Lookup outcomes aren't set up.");
-    const a = Buffer.from(given ?? "");
-    const b = Buffer.from(expected);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) throw new UnauthorizedException("Not allowed.");
+    checkLookupKey(this.config, given);
     await this.outcomes.count(body);
+  }
+}
+
+/** The web server's key (LOOKUP_OUTCOMES_KEY), compared in constant time. Not set on the API: 503. */
+function checkLookupKey(config: ConfigService, given: string | undefined): void {
+  const expected = config.get<string>("lookups.outcomesKey");
+  if (!expected) throw new ServiceUnavailableException("Lookups aren't set up.");
+  const a = Buffer.from(given ?? "");
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) throw new UnauthorizedException("Not allowed.");
+}
+
+/**
+ * For the web server's address lookup only (same key): our Hood with the typed area's name, so a Hood we
+ * already have is never "not found". A Hood's centre isn't public (hoods.controller.ts), so this isn't either.
+ */
+@ApiExcludeController()
+@Controller("internal/hood-by-name")
+export class InternalHoodByNameController {
+  constructor(
+    private readonly outcomes: LookupOutcomesService,
+    private readonly config: ConfigService,
+  ) {}
+
+  @Public()
+  @NoRateLimit()
+  @Get()
+  async find(@Headers("x-lookup-key") given: string | undefined, @Query() q: HoodByNameQuery): Promise<{ hood: HoodPlace | null }> {
+    checkLookupKey(this.config, given);
+    return { hood: await this.outcomes.hoodByName(q.name, q.city) };
   }
 }
 
@@ -171,7 +224,7 @@ export class AdminLookupOutcomesController {
       { name: Neighborhood.name, schema: NeighborhoodSchema },
     ]),
   ],
-  controllers: [InternalLookupOutcomesController, AdminLookupOutcomesController],
+  controllers: [InternalLookupOutcomesController, InternalHoodByNameController, AdminLookupOutcomesController],
   providers: [LookupOutcomesService],
 })
 export class LookupOutcomesModule {}

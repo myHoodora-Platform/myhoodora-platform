@@ -86,4 +86,25 @@ describe("Address lookup outcomes", () => {
     await t.http.get("/api/v1/admin/lookup-outcomes?days=0").set(t.auth("admin1")).expect(400);
     await t.http.get("/api/v1/admin/lookup-outcomes?days=181").set(t.auth("admin1")).expect(400);
   });
+
+  it("finds our own Hood by the typed area's name, for the web server only (the \"Masifa\" lookup)", async () => {
+    const find = (name: string, city: string, key: string | null = KEY) => {
+      const req = t.http.get(`/api/v1/internal/hood-by-name?${new URLSearchParams({ name, city })}`);
+      if (key !== null) req.set("x-lookup-key", key);
+      return req;
+    };
+    await find("Magodo GRA", "Lagos", null).expect(401);
+    await find("Magodo GRA", "Lagos", "wrong").expect(401);
+    expect((await find("  magodo   gra ", "LAGOS").expect(200)).body.hood).toEqual({ name: "Magodo GRA", lat: 6.6177, lng: 3.3792, radiusMeters: 1500 });
+    // Another city, a different name, a closed Hood, a store reviewers' demo Hood, or a pattern: nothing.
+    expect((await find("Magodo GRA", "Ibadan").expect(200)).body.hood).toBeNull();
+    expect((await find("Magodo", "Lagos").expect(200)).body.hood).toBeNull();
+    expect((await find("Magodo.GRA", "Lagos").expect(200)).body.hood).toBeNull();
+    expect((await find(".*", "Lagos").expect(200)).body.hood).toBeNull();
+    await t.hoods.create({ name: "Paused Hood", city: "Lagos", state: "Lagos", country: "Nigeria", location: { type: "Point", coordinates: [3.3, 6.5] }, radiusMeters: 1000, status: "paused" });
+    await t.hoods.create({ name: "Review Demo", city: "Lagos", state: "Lagos", country: "Nigeria", location: { type: "Point", coordinates: [3.0, 6.0] }, radiusMeters: 1000, status: "active", reviewDemo: true });
+    expect((await find("Paused Hood", "Lagos").expect(200)).body.hood).toBeNull();
+    expect((await find("Review Demo", "Lagos").expect(200)).body.hood).toBeNull();
+    await find("x".repeat(101), "Lagos").expect(400);
+  });
 });

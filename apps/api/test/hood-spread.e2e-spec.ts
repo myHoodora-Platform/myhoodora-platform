@@ -50,10 +50,11 @@ describe("Neighbour spread across Hoods", () => {
     // The demo and archived Hoods aren't open places.
     expect(s.hoods).toEqual({ open: 4, withNeighbours: 3, empty: 1, activated: 1 });
     expect(s.activatedAt).toBe(5);
-    // 7 in Lekki (6 + the admin), 1 in Yaba, 2 in Bodija, 1 in the demo Hood, 1 in the archived one, 1 with none.
-    expect(s.neighbours).toEqual({ verified: 13, inClosedHoods: 2, withoutHood: 1 });
+    // Staff (the admin, the moderator) and the demo Hood's people aren't counted (§59): 6 in Lekki, 1 in Yaba, 2 in Bodija, 1 in the archived one.
+    expect(s.neighbours).toEqual({ verified: 10, inClosedHoods: 1, withoutHood: 0 });
     // The Hood Team's system account isn't a person, and closed accounts aren't counted.
-    expect(s.people).toEqual({ total: 20, verified: 13, pendingReview: 4, failed: 1, neverTried: 1, rejected: 1 });
+    expect(s.people).toEqual({ total: 17, verified: 10, pendingReview: 4, failed: 1, neverTried: 1, rejected: 1 });
+    expect(s.audience).toEqual({ everyone: false, left: { staff: 2, test: 0, demo: 1 } });
     expect(s.concentration.top5Share).toBeCloseTo(1);
     expect(s.concentration.medianPerHood).toBe(1.5);
     expect(s.buckets).toEqual([
@@ -66,18 +67,27 @@ describe("Neighbour spread across Hoods", () => {
     ]);
   });
 
+  it("counts staff and the demo Hood's people too when asked for everyone", async () => {
+    const s = (await t.http.get("/api/v1/admin/insights/spread?everyone=true").set(t.auth("admin1")).expect(200)).body;
+    // 7 in Lekki (6 + the admin), 1 in Yaba, 2 in Bodija, 1 in the demo Hood, 1 in the archived one, 1 with none.
+    expect(s.neighbours).toEqual({ verified: 13, inClosedHoods: 2, withoutHood: 1 });
+    expect(s.people).toEqual({ total: 20, verified: 13, pendingReview: 4, failed: 1, neverTried: 1, rejected: 1 });
+    // Demo Hoods are never open places.
+    expect(s.hoods.open).toBe(4);
+  });
+
   it("spreads them by state and city, most neighbours first", async () => {
     const s = (await t.http.get("/api/v1/admin/insights/spread").set(t.auth("admin1")).expect(200)).body;
     expect(s.byState).toEqual([
-      { state: "Lagos", hoods: 3, withNeighbours: 2, neighbours: 8 },
+      { state: "Lagos", hoods: 3, withNeighbours: 2, neighbours: 7 },
       { state: "Oyo", hoods: 1, withNeighbours: 1, neighbours: 2 },
     ]);
     expect(s.byCity).toEqual([
-      { city: "Lagos", state: "Lagos", hoods: 3, withNeighbours: 2, neighbours: 8 },
+      { city: "Lagos", state: "Lagos", hoods: 3, withNeighbours: 2, neighbours: 7 },
       { city: "Ibadan", state: "Oyo", hoods: 1, withNeighbours: 1, neighbours: 2 },
     ]);
     expect(s.topHoods.map((h: { name: string; neighbours: number }) => [h.name, h.neighbours])).toEqual([
-      ["Lekki Phase 1", 7],
+      ["Lekki Phase 1", 6],
       ["Bodija", 2],
       ["Yaba", 1],
     ]);
