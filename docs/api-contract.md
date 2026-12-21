@@ -1940,7 +1940,7 @@ Nothing is paid by code: staff mark a claim fulfilled once they have sent it. Cl
 
 **Admin** (`engagement.manage` unless noted):
 - `GET /admin/rewards`: settings, unlock state, every outcome with today's count, today's figures, and the odds.
-- `PATCH /admin/rewards/settings`: which formats are on (at least one); the fallback; lifetime cap and daily budget in naira; claim and retention days; the rules, "no purchase necessary" statement, sponsor disclaimer (Apple and Google are not sponsors) and permit reference. These words are shown to neighbours only once prizes are unlocked.
+- `PATCH /admin/rewards/settings`: which formats are on (at least one); the fallback; lifetime cap and daily budget in naira; claim and retention days; the rules, "no purchase necessary" statement, sponsor disclaimer (Apple and Google are not sponsors) and permit reference. These words are shown to neighbours only once prizes are unlocked, behind a "Terms & odds" toggle on the surprise card and in the reveal (collapsed until tapped).
 - `PUT /admin/rewards/outcomes/:key`: label, description, weight, stock and daily cap (`null` means unlimited), enabled, and for prizes the value in naira and `minActiveDays` (`null`: anyone; `400` on a no-prize outcome). Eight prize outcomes are seeded switched off with weight 0.
 - `POST /admin/rewards/unlock` (**owner**; prizes open at once), `POST /admin/rewards/lock`.
 - `GET /admin/rewards/plays?review=` and `POST /admin/rewards/plays/:id/review { decision: "cleared" | "confirmed", reason }`.

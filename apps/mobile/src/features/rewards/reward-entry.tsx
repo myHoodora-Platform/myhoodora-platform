@@ -86,10 +86,28 @@ export function RewardEntry() {
   );
 }
 
-/** Only once prizes are unlocked: the statements, and the odds and rules in the app itself. */
+/** Only once prizes are unlocked: the statements, and the odds and rules in the app itself. Collapsed until tapped. */
 function Terms({ terms }: { terms: RewardTerms }) {
   const t = useTheme();
+  const [expanded, setExpanded] = useState(false);
   const [showing, setShowing] = useState<"odds" | "rules" | null>(null);
+  const Chevron = expanded ? ChevronUp : ChevronDown;
+  return (
+    <View style={styles.terms}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} style={[styles.link, styles.termsToggle]}>
+        <Text variant="label" style={{ color: t.colors.primary }}>
+          Terms & odds
+        </Text>
+        <Chevron size={16} color={t.colors.primary} />
+      </Pressable>
+      {expanded ? <TermsBody terms={terms} onShow={setShowing} /> : null}
+      {showing ? <TermsModal kind={showing} rules={terms.rules} onClose={() => setShowing(null)} /> : null}
+    </View>
+  );
+}
+
+function TermsBody({ terms, onShow }: { terms: RewardTerms; onShow: (kind: "odds" | "rules") => void }) {
+  const t = useTheme();
   return (
     <View style={styles.terms}>
       <Text variant="caption" tone="muted">
@@ -104,20 +122,19 @@ function Terms({ terms }: { terms: RewardTerms }) {
         </Text>
       ) : null}
       <View style={styles.links}>
-        <Pressable accessibilityRole="button" onPress={() => setShowing("odds")} style={styles.link}>
+        <Pressable accessibilityRole="button" onPress={() => onShow("odds")} style={styles.link}>
           <Text variant="label" style={{ color: t.colors.primary }}>
             Odds
           </Text>
         </Pressable>
         {terms.rules ? (
-          <Pressable accessibilityRole="button" onPress={() => setShowing("rules")} style={styles.link}>
+          <Pressable accessibilityRole="button" onPress={() => onShow("rules")} style={styles.link}>
             <Text variant="label" style={{ color: t.colors.primary }}>
               Official rules
             </Text>
           </Pressable>
         ) : null}
       </View>
-      {showing ? <TermsModal kind={showing} rules={terms.rules} onClose={() => setShowing(null)} /> : null}
     </View>
   );
 }
@@ -306,6 +323,7 @@ const styles = StyleSheet.create({
   historyHead: { minHeight: MIN_TOUCH, flexDirection: "row", alignItems: "center", paddingHorizontal: 14 },
   historyRow: { flexDirection: "row", gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },
   terms: { gap: 4 },
+  termsToggle: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start" },
   links: { flexDirection: "row", gap: 8 },
   link: { minHeight: MIN_TOUCH, justifyContent: "center", paddingRight: 8 },
   gap: { gap: 12 },

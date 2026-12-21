@@ -90,24 +90,28 @@ function MyRewards({ plays }: { plays: RewardPlayView[] }) {
   );
 }
 
+/** Collapsed by default, but always one tap away: the store rules need the statements in the app. */
 function Terms({ terms, className }: { terms: NonNullable<RewardsView["terms"]>; className?: string }) {
   return (
-    <div className={cn("space-y-1.5 text-xs text-muted-foreground", className)}>
-      <p>{terms.noPurchase}</p>
-      <p>{terms.sponsorDisclaimer}</p>
-      {terms.permitRef && <p>Permit: {terms.permitRef}</p>}
-      <div className="flex flex-wrap gap-x-3">
-        <Link href={terms.oddsPath} target="_blank" className="font-semibold text-foreground underline underline-offset-2">
-          Odds
-        </Link>
-        {terms.rules && (
-          <details className="inline">
-            <summary className="inline cursor-pointer font-semibold text-foreground underline underline-offset-2">Official rules</summary>
-            <span className="mt-1 block whitespace-pre-line">{terms.rules}</span>
-          </details>
-        )}
+    <details className={cn("text-xs text-muted-foreground", className)}>
+      <summary className="inline cursor-pointer font-semibold text-foreground underline underline-offset-2">Terms & odds</summary>
+      <div className="mt-2 space-y-1.5">
+        <p>{terms.noPurchase}</p>
+        <p>{terms.sponsorDisclaimer}</p>
+        {terms.permitRef && <p>Permit: {terms.permitRef}</p>}
+        <div className="flex flex-wrap gap-x-3">
+          <Link href={terms.oddsPath} target="_blank" className="font-semibold text-foreground underline underline-offset-2">
+            Odds
+          </Link>
+          {terms.rules && (
+            <details className="inline">
+              <summary className="inline cursor-pointer font-semibold text-foreground underline underline-offset-2">Official rules</summary>
+              <span className="mt-1 block whitespace-pre-line">{terms.rules}</span>
+            </details>
+          )}
+        </div>
       </div>
-    </div>
+    </details>
   );
 }
 
