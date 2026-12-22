@@ -149,9 +149,14 @@ describe("Analytics", () => {
     const s = await admin("/screens?days=7");
     expect(s.screens.map((x: { screen: string }) => x.screen).sort()).toEqual(["/for-sale", "/p/[id]"]);
     expect(s.sessions).toEqual(expect.objectContaining({ count: 1, medianScreens: 2 }));
-    // Weeks with sign-ups only; this week's later weeks haven't happened yet.
+    // Weeks with sign-ups only; later weeks haven't happened yet. "Two days ago" is last week
+    // on a Monday or Tuesday, so the crowd can span two weeks.
     const r = await admin("/retention?weeks=4");
-    expect(r.cohorts).toEqual([expect.objectContaining({ joined: CROWD + 2, returned: [null, null, null, null] })]);
+    const cohorts = r.cohorts as { joined: number; returned: (number | null)[] }[];
+    expect(cohorts.length).toBeGreaterThanOrEqual(1);
+    expect(cohorts.length).toBeLessThanOrEqual(2);
+    expect(cohorts.reduce((n, c) => n + c.joined, 0)).toBe(CROWD + 2);
+    for (const c of cohorts) expect(c.returned).toEqual([null, null, null, null]);
   });
 
   it("times each screen, follows people from screen to screen, and says what that shows", async () => {
