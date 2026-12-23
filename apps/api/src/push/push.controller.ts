@@ -10,7 +10,8 @@ import { PushService } from "./push.service";
 export class RegisterDeviceDto {
   @IsString()
   @MinLength(1)
-  @MaxLength(300)
+  /** An Expo token, or a browser's PushSubscription as JSON. */
+  @MaxLength(1500)
   token!: string;
 
   @IsIn(PUSH_PLATFORMS)

@@ -1,4 +1,4 @@
-import { digestDue, digestIsEmpty, lagosHour, messageEmailKey, nextNudgeTime, rankDigestPosts, shouldEmailMessage } from "./nudge-rules";
+import { awayDue, awayMessage, digestDue, digestIsEmpty, inAwayWindow, lagosHour, messageEmailKey, nextNudgeTime, rankDigestPosts, shouldEmailMessage } from "./nudge-rules";
 
 const at = (iso: string) => new Date(iso);
 
@@ -62,5 +62,31 @@ describe("digest", () => {
   it("is empty only when every part is", () => {
     expect(digestIsEmpty({ posts: [], events: [], freeItems: [], activity: [] })).toBe(true);
     expect(digestIsEmpty({ posts: [], events: [], freeItems: [], activity: [1] })).toBe(false);
+  });
+});
+
+describe("while you were away", () => {
+  const now = at("2026-12-23T11:00:00Z");
+  const daysAgo = (d: number) => new Date(now.getTime() - d * 86_400_000);
+
+  it("is due after a week away, and only once a fortnight", () => {
+    expect(awayDue({ seenAt: daysAgo(6), now })).toBe(false);
+    expect(awayDue({ seenAt: daysAgo(7), now })).toBe(true);
+    expect(awayDue({ seenAt: daysAgo(30), nudgedAt: daysAgo(13), now })).toBe(false);
+    expect(awayDue({ seenAt: daysAgo(30), nudgedAt: daysAgo(14), now })).toBe(true);
+    expect(awayDue({ seenAt: null, now })).toBe(false);
+  });
+
+  it("only from 10:00 to 19:00 in Lagos", () => {
+    expect(inAwayWindow(at("2026-12-23T08:59:00Z"))).toBe(false); // 09:59 WAT
+    expect(inAwayWindow(at("2026-12-23T09:00:00Z"))).toBe(true); // 10:00 WAT
+    expect(inAwayWindow(at("2026-12-23T17:59:00Z"))).toBe(true);
+    expect(inAwayWindow(at("2026-12-23T18:00:00Z"))).toBe(false); // 19:00 WAT
+  });
+
+  it("says how much is new, in plain words", () => {
+    expect(awayMessage(1, "Palm Grove").body).toMatch(/^1 new post in Palm Grove since/);
+    expect(awayMessage(12, "Palm Grove").body).toMatch(/^12 new posts in Palm Grove/);
+    expect(awayMessage(400, "Palm Grove").body).toMatch(/^50\+ new posts/);
   });
 });

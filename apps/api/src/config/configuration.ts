@@ -98,6 +98,15 @@ export default () => ({
     provider: (process.env.PUSH_PROVIDER?.trim() || "expo").toLowerCase(),
     /** Only needed when "enhanced push security" is on in the Expo project. Server-side only. */
     expoAccessToken: process.env.EXPO_ACCESS_TOKEN?.trim() || undefined,
+    /**
+     * Browser notifications on the website (VAPID keys: `npx web-push generate-vapid-keys`). Both keys
+     * set turns them on; the public one is handed to browsers through GET /app-config. Server-side only.
+     */
+    webPush: {
+      publicKey: process.env.WEB_PUSH_PUBLIC_KEY?.trim() || undefined,
+      privateKey: process.env.WEB_PUSH_PRIVATE_KEY?.trim() || undefined,
+      subject: process.env.WEB_PUSH_SUBJECT?.trim() || "mailto:hello@myhoodora.com",
+    },
   },
 
   /** The team's welcome to every new neighbour, in their support conversations (docs/api-contract.md §18). */
@@ -143,6 +152,10 @@ export default () => ({
   /** The 18:00 WAT "keep your streak going" push (contract §42). On unless STREAK_REMINDERS_ENABLED=false. */
   streakReminders: {
     enabled: process.env.STREAK_REMINDERS_ENABLED !== "false",
+  },
+  /** "While you were away" (contract §60): a push after a week away, at most once a fortnight. On unless AWAY_NUDGES_ENABLED=false. */
+  awayNudges: {
+    enabled: process.env.AWAY_NUDGES_ENABLED !== "false",
   },
 
   /**
