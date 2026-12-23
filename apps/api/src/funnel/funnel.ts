@@ -14,5 +14,8 @@ export const FUNNEL_EVENTS = [
   "sheet_shown",
   "sheet_open",
   "sheet_dismiss",
+  "reward_view", // the festive surprise was opened (contract §57)
+  "reward_play", // …a surprise was revealed (counted by the API)
+  "reward_claim", // …a winner sent the claim form (counted by the API)
 ] as const;
 export type FunnelEvent = (typeof FUNNEL_EVENTS)[number];

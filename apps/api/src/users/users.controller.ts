@@ -183,9 +183,9 @@ export class UsersController {
   }
 
   @Get("search")
-  @ApiOperation({ summary: "Find neighbours in your Hood by name (for group invites)" })
+  @ApiOperation({ summary: "Verified neighbours in your Hood, A to Z, or by name (group invites, a new message)" })
   search(@CurrentViewer() viewer: Viewer, @Query() q: UserSearchQuery) {
-    return this.users.search(viewer, q.q ?? "");
+    return this.users.search(viewer, q.q ?? "", { skip: q.skip, limit: q.limit, messageable: q.messageable === "true" });
   }
 
   @Get(":uid/public")

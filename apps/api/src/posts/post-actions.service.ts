@@ -109,31 +109,54 @@ export class PostActionsService implements OnModuleInit {
    * The author changes their post's text (photos, kind and details stay as posted). Shown as "Edited";
    * the earlier text is kept for moderators. Removed posts can't be edited (they 404 like any other).
    */
-  async edit(viewer: Viewer, id: string, input: { message?: string; visibility?: PostVisibility }): Promise<PostView> {
+  async edit(viewer: Viewer, id: string, input: { message?: string; visibility?: PostVisibility; linkPreview?: boolean }): Promise<PostView> {
     const p = await this.feed.loadVisible(viewer, id);
     if (p.authorUid !== viewer.uid) throw new ForbiddenException("You can only edit your own posts.");
-    if (input.message === undefined && !input.visibility) throw new BadRequestException("Nothing to change.");
+    if (input.message === undefined && !input.visibility && input.linkPreview === undefined) throw new BadRequestException("Nothing to change.");
     if (input.visibility) await this.narrow(p, input.visibility);
-    if (input.message === undefined) return this.feed.get(viewer, id);
+    if (input.message === undefined) {
+      if (input.linkPreview !== undefined) await this.setLinkCard(p, this.feed.read(p).message, !input.linkPreview);
+      return this.feed.get(viewer, id);
+    }
     const message = input.message.trim();
     if (!message) throw new BadRequestException("Write something first.");
     if (message.length > POST_MAX) throw new BadRequestException("Posts can be up to 8,192 characters.");
     const { message: before } = this.feed.read(p);
     // Re-read: narrowing above may have changed the encoded meta.
     const meta = { ...this.feed.read(p).meta, ...(input.visibility && { visibility: input.visibility }) };
-    if (message === before) return this.feed.get(viewer, id);
+    const off = input.linkPreview === undefined ? Boolean(p.linkPreviewOff) : !input.linkPreview;
+    if (message === before) {
+      if (input.linkPreview !== undefined) await this.setLinkCard(p, message, off);
+      return this.feed.get(viewer, id);
+    }
+    const card = await this.feed.linkCard(message, p.mediaUrls ?? [], off, p.linkPreview);
 
     const at = new Date();
     const updated = await this.posts
       .findOneAndUpdate(
         { _id: p._id, authorUid: viewer.uid },
-        { $set: { message, content: encodePostContent(message, meta), editedAt: at }, $push: { editHistory: { $each: [{ message: before, at }], $slice: -EDIT_HISTORY } } },
+        {
+          $set: { message, content: encodePostContent(message, meta), editedAt: at, linkPreviewOff: off, ...(card.preview && { linkPreview: card.preview }) },
+          ...(!card.preview && { $unset: { linkPreview: 1 } }),
+          $push: { editHistory: { $each: [{ message: before, at }], $slice: -EDIT_HISTORY } },
+        },
         { returnDocument: "after" },
       )
       .lean<FeedPost & { _id: Types.ObjectId }>()
       .exec();
     this.feed.changed(p);
+    if (card.fetchLater) this.feed.fillLinkCard(p, message, card.fetchLater);
     return (await this.feed.toViews([updated ?? p], viewer))[0]!;
+  }
+
+  /** The author removes the link's card (off) or brings it back; the text stays as it is. */
+  private async setLinkCard(p: FeedPost & { _id: Types.ObjectId }, message: string, off: boolean): Promise<void> {
+    const card = await this.feed.linkCard(message, p.mediaUrls ?? [], off, p.linkPreview);
+    await this.posts
+      .updateOne({ _id: p._id }, { $set: { linkPreviewOff: off, ...(card.preview && { linkPreview: card.preview }) }, ...(!card.preview && { $unset: { linkPreview: 1 } }) })
+      .exec();
+    this.feed.changed(p);
+    if (card.fetchLater) this.feed.fillLinkCard(p, message, card.fetchLater);
   }
 
   /** Who can see it, narrowed only: people who already saw it more widely shared it already, so widening is a new post. */

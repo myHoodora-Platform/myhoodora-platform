@@ -34,6 +34,7 @@ export function BottomSheet({
   label,
   contentHeight,
   minOpen = MIN_OPEN,
+  maxOpen = DETENTS[0],
 }: {
   header: (close: () => void) => ReactNode;
   footer?: ReactNode;
@@ -43,6 +44,8 @@ export function BottomSheet({
   contentHeight?: number;
   /** Smallest opening size, as part of the screen (0 to fit small content exactly, like a preview card). */
   minOpen?: number;
+  /** Largest opening size, as part of the screen, before it's pulled up (a short card that must be seen whole). */
+  maxOpen?: number;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -53,13 +56,15 @@ export function BottomSheet({
   const [footerHeight, setFooterHeight] = useState(0);
   // Where it rests when opened, and how far it pulls up: the content's height, within the sizes above.
   const fit = contentHeight === undefined || !chrome ? undefined : chrome + contentHeight + footerHeight;
-  const restAt = fit === undefined ? screen * DETENTS[0] : Math.min(screen * DETENTS[0], Math.max(screen * minOpen, fit));
+  const restAt = fit === undefined ? screen * DETENTS[0] : Math.min(screen * maxOpen, Math.max(screen * minOpen, fit));
   const topAt = fit === undefined ? screen * DETENTS[1] : Math.min(screen * DETENTS[1], Math.max(restAt, fit));
   const rest = useSharedValue(restAt);
   const top = useSharedValue(topAt);
   // How tall the visible part is; 0 is closed.
   const visible = useSharedValue(0);
   const start = useSharedValue(0);
+  // Pulled up past its resting size by a drag or the keyboard; until then it follows the content.
+  const pulled = useSharedValue(false);
 
   const go = useCallback(
     (to: number, done?: () => void) => {
@@ -76,12 +81,12 @@ export function BottomSheet({
 
   // Opens at its resting size, and follows it while the content changes (unless pulled up meanwhile).
   useEffect(() => {
-    const wasResting = visible.get() <= rest.get() + 1;
+    // Not "is it at rest now": while it springs open it overshoots, and a size measured then must count.
     rest.set(restAt);
     top.set(topAt);
-    if (wasResting) go(restAt);
+    if (!pulled.get()) go(restAt);
     else if (visible.get() > topAt) go(topAt);
-  }, [restAt, topAt, go, rest, top, visible]);
+  }, [restAt, topAt, go, rest, top, visible, pulled]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -95,7 +100,10 @@ export function BottomSheet({
   useAnimatedReaction(
     () => keyboardHeight.get() > 0,
     (open, was) => {
-      if (open && !was && visible.get() > 0 && visible.get() < top.get()) go(top.get());
+      if (open && !was && visible.get() > 0 && visible.get() < top.get()) {
+        pulled.set(true);
+        go(top.get());
+      }
     },
   );
 
@@ -117,7 +125,9 @@ export function BottomSheet({
         return;
       }
       // Flicks go the way they were thrown; otherwise to the nearer size.
-      go(e.velocityY < -600 ? high : e.velocityY > 600 ? low : Math.abs(high - at) < Math.abs(low - at) ? high : low);
+      const to = e.velocityY < -600 ? high : e.velocityY > 600 ? low : Math.abs(high - at) < Math.abs(low - at) ? high : low;
+      pulled.set(to > low);
+      go(to);
     });
 
   const sheet = useAnimatedStyle(() => {

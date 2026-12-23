@@ -482,6 +482,7 @@ export class PromptsService implements OnModuleInit {
         body: p.detail || "Tap to answer. It takes a few seconds.",
         href: `/feedback/${promptId}`,
         dedupeKey: (uid) => `prompt:${promptId}:${uid}`,
+        ref: `prompt:${promptId}`,
       });
       after = page[page.length - 1]!.uid;
       if (page.length < PUSH_PAGE) break;

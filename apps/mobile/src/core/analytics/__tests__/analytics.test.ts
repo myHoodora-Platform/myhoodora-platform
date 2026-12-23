@@ -1,8 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { currentLegalVersion } from "@myhoodora/api-contract/legal";
 import { getAnalytics, logEvent, logScreenView, resetAnalyticsData, setAnalyticsCollectionEnabled } from "@react-native-firebase/analytics";
-import { analyticsEnabled, initAnalytics, screenName, setAnalyticsConsent, trackEvent, trackScreen, type AnalyticsConsent } from "../analytics";
+import { analyticsEnabled, connectOwnAnalytics, initAnalytics, screenName, setAnalyticsConsent, trackEvent, trackScreen, type AnalyticsConsent } from "../analytics";
 import { reportError } from "@/core/monitoring/monitoring";
+import { analyticsHeader } from "../consent-flag";
 
 jest.mock("@react-native-firebase/analytics", () => ({
   getAnalytics: jest.fn(() => ({})),
@@ -116,5 +117,67 @@ describe("in production, after a yes", () => {
     });
     expect(() => trackScreen(["news-feed"])).not.toThrow();
     expect(reportError).toHaveBeenCalledWith(expect.any(Error), "analytics");
+  });
+});
+
+describe("our own analytics (§59)", () => {
+  const send = jest.fn((_events: unknown[]) => Promise.resolve());
+  const logConsent = jest.fn((_body: unknown) => Promise.resolve());
+  let uid: string | null = "ada";
+  const flush = async () => {
+    // AppState going to the background sends what's waiting.
+    const { AppState } = jest.requireActual<typeof import("react-native")>("react-native");
+    (AppState as unknown as { emit?: (e: string, s: string) => void }).emit?.("change", "background");
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  let disconnect: () => void = () => undefined;
+  beforeEach(() => {
+    uid = "ada";
+    send.mockClear();
+    logConsent.mockClear();
+    disconnect = connectOwnAnalytics({ uid: () => uid, send, logConsent });
+  });
+  afterEach(() => disconnect());
+
+  it("sends nothing before a yes, then the screens as patterns", async () => {
+    await initAnalytics({ appEnv: "development" });
+    trackScreen(["(app)", "p", "[id]"]);
+    await setAnalyticsConsent("granted");
+    trackScreen(["(app)", "(tabs)", "news-feed"]);
+    trackScreen(["(app)", "p", "[id]"]);
+    for (let i = 0; i < 18; i++) trackScreen(["screen", `page-${String.fromCharCode(97 + i)}`]);
+    await new Promise((r) => setTimeout(r, 0));
+    const events = send.mock.calls.flatMap((c) => c[0] as { name: string; screen?: string }[]);
+    expect(events[0]).toEqual(expect.objectContaining({ name: "app_open" }));
+    expect(events.slice(1, 3).map((e) => e.screen)).toEqual(["/news-feed", "/p/[id]"]);
+    // Firebase (Google) stays off outside production builds.
+    expect(logScreenView).not.toHaveBeenCalled();
+  });
+
+  it("logs each answer on the server, with where it was given", async () => {
+    await setAnalyticsConsent("denied", "card");
+    expect(logConsent).toHaveBeenLastCalledWith({ choice: "denied", policy: expect.any(String), via: "card" });
+  });
+
+  it("drops what's waiting on a no, and sends nothing for a signed-out person", async () => {
+    await setAnalyticsConsent("granted");
+    trackScreen(["(app)", "settings"]);
+    await setAnalyticsConsent("denied");
+    uid = null;
+    await setAnalyticsConsent("granted");
+    trackScreen(["(auth)", "login"]);
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("the analytics header for the API (§59)", () => {
+  it("tells the API yes or no, and nothing when never asked", async () => {
+    await initAnalytics({ appEnv: "production" });
+    expect(analyticsHeader()).toEqual({});
+    await setAnalyticsConsent("granted");
+    expect(analyticsHeader()).toEqual({ "X-Analytics": "yes" });
+    await setAnalyticsConsent("denied");
+    expect(analyticsHeader()).toEqual({ "X-Analytics": "no" });
   });
 });

@@ -1,3 +1,4 @@
+import { AudienceService } from "../analytics/audience.service";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, Types, type QueryFilter } from "mongoose";
@@ -71,6 +72,7 @@ export class AdminReadService {
     private readonly appeals: AppealsService,
     private readonly telemetry: TelemetryService,
     @InjectModel(HoodRequest.name) private readonly hoodRequests: Model<HoodRequestDocument>,
+    private readonly audience: AudienceService,
   ) {}
 
   // ── Hoods ───────────────────────────────────────────────────────────────
@@ -302,10 +304,14 @@ export class AdminReadService {
 
   // ── Overview & insights ──────────────────────────────────────────────────
 
-  async overview() {
+  async overview(everyone = false) {
     const now = Date.now();
     const w1 = new Date(now - 7 * DAY);
     const w2 = new Date(now - 14 * DAY);
+    // The pulse is about real neighbours: staff, test accounts and demo Hoods are left out (§59). The attention list isn't: every report and request needs handling.
+    const a = await this.audience.get(everyone);
+    const people = { uid: { $nin: a.uids } };
+    const real = { authorUid: { $nin: a.uids }, neighborhoodId: { $nin: a.demoHoods } };
     const [businessApplications, openAppeals, pendingHoodRequests] = await Promise.all([
       this.businesses.pendingCount(),
       this.appeals.openCount(),
@@ -316,12 +322,12 @@ export class AdminReadService {
       this.users.countDocuments({ $or: [{ verificationStatus: "pending_review" }, { verificationStatus: "unverified", "verificationAttempts.0": { $exists: true } }] }).exec(),
       this.liveUrgentCount(),
       this.inbound.openCount(),
-      this.users.countDocuments({ createdAt: { $gte: w1 } }).exec(),
-      this.users.countDocuments({ createdAt: { $gte: w2, $lt: w1 } }).exec(),
-      this.posts.countDocuments({ createdAt: { $gte: w1 } }).exec(),
-      this.posts.countDocuments({ createdAt: { $gte: w2, $lt: w1 } }).exec(),
-      this.posts.distinct("neighborhoodId", { createdAt: { $gte: w1 } }).then((x) => x.length),
-      this.posts.distinct("neighborhoodId", { createdAt: { $gte: w2, $lt: w1 } }).then((x) => x.length),
+      this.users.countDocuments({ createdAt: { $gte: w1 }, ...people }).exec(),
+      this.users.countDocuments({ createdAt: { $gte: w2, $lt: w1 }, ...people }).exec(),
+      this.posts.countDocuments({ createdAt: { $gte: w1 }, ...real }).exec(),
+      this.posts.countDocuments({ createdAt: { $gte: w2, $lt: w1 }, ...real }).exec(),
+      this.posts.distinct("neighborhoodId", { createdAt: { $gte: w1 }, ...real }).then((x) => x.length),
+      this.posts.distinct("neighborhoodId", { createdAt: { $gte: w2, $lt: w1 }, ...real }).then((x) => x.length),
       this.moderation.medianResolveHours(w1, new Date(now)),
       this.moderation.medianResolveHours(w2, w1),
       this.audit.recent(10),
@@ -345,20 +351,23 @@ export class AdminReadService {
         medianResolveHours: { value: mNow, previous: mPrev },
       },
       recentActions: recent,
+      audience: { everyone: a.everyone, left: a.left },
     };
   }
 
-  async insights() {
+  async insights(everyone = false) {
     const since = new Date(Date.now() - 30 * DAY);
+    const a = await this.audience.get(everyone);
+    const people = { uid: { $nin: a.uids } };
     const [signups, funnel, active, reasons, median, kindness] = await Promise.all([
       this.users.aggregate<{ _id: string; n: number }>([
-        { $match: { createdAt: { $gte: since } } },
+        { $match: { createdAt: { $gte: since }, ...people } },
         { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } }, n: { $sum: 1 } } },
       ]),
       Promise.all([
-        this.users.countDocuments({}).exec(),
-        this.users.countDocuments({ verificationStatus: "verified" }).exec(),
-        this.users.countDocuments({ $or: [{ verificationStatus: "rejected" }, { "verificationAttempts.result": { $ne: "matched" }, "verificationAttempts.0": { $exists: true } }] }).exec(),
+        this.users.countDocuments({ ...people }).exec(),
+        this.users.countDocuments({ verificationStatus: "verified", ...people }).exec(),
+        this.users.countDocuments({ ...people, $or: [{ verificationStatus: "rejected" }, { "verificationAttempts.result": { $ne: "matched" }, "verificationAttempts.0": { $exists: true } }] }).exec(),
       ]),
       this.listHoods({ page: 1, pageSize: 8, sort: "members:desc" } as PageQuery),
       this.moderation.reasonTotals(),
@@ -372,10 +381,11 @@ export class AdminReadService {
         return { day, count: byDay.get(day) ?? 0 };
       }),
       verifiedFunnel: { started: funnel[0], verified: funnel[1], failed: funnel[2] },
-      activeByHood: active.items.map((h) => ({ hood: h.name, members: h.stats.members, posts7d: h.stats.posts7d })).sort((a, b) => b.posts7d - a.posts7d),
+      activeByHood: active.items.filter((h) => !a.demoHoods.includes(String(h.id))).map((h) => ({ hood: h.name, members: h.stats.members, posts7d: h.stats.posts7d })).sort((a, b) => b.posts7d - a.posts7d),
       reportsByReason: reasons,
       medianResolveHours: median || null,
       kindnessPrompts: kindness,
+      audience: { everyone: a.everyone, left: a.left },
     };
   }
 }

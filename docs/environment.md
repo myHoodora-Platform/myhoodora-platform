@@ -22,6 +22,7 @@ In production the API refuses to start if a **Required** variable is missing (`v
 | `LOOKUP_OUTCOMES_KEY` | optional | Shared with the web server (same value there). Lets it report address lookup outcomes for Admin → Verification → Address lookups (contract §49). Unset: nothing is counted. A long random string, e.g. `openssl rand -hex 32` |
 | `MAIL_FROM` | **Required** | Sender, e.g. `myHoodora <hello@mail.myhoodora.com>` |
 | `MAIL_REPLY_TO` | no | Reply-To address |
+| `NEWS_EMAILS_PER_DAY` | no (default 60) | News emails sent in any 24 hours; the rest wait for the next morning. Resend's free plan allows 100 emails a day in all, so this leaves room for sign-in and account emails. Raise it with the plan |
 | `CLOUDINARY_URL` | needed for uploads | `cloudinary://<key>:<secret>@<cloud>`. Without it `POST /media` answers 503. Its shape is checked at startup and it is never logged |
 | `STORAGE_PROVIDER` | no (default `cloudinary`) | Which storage adapter to use |
 | `STORAGE_MAX_CONCURRENT_UPLOADS` | no (default 4) | Uploads one instance sends to storage at once |

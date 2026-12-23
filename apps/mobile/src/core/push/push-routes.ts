@@ -23,6 +23,10 @@ const APP_ROUTES: RegExp[] = [
   /^\/alerts$/,
   /^\/leads$/,
   /^\/help$/,
+  /^\/invite$/,
+  /^\/festive$/,
+  // "We'd love your feedback" pushes carry this.
+  new RegExp(`^/feedback/${ID}$`),
 ];
 
 export const FALLBACK_ROUTE = "/notifications";

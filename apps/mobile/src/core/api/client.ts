@@ -1,4 +1,5 @@
 import NetInfo from "@react-native-community/netinfo";
+import { analyticsHeader } from "@/core/analytics/consent-flag";
 import { onlineManager } from "@tanstack/react-query";
 import { ApiError, FRIENDLY_MESSAGES, REQUEST_TIMEOUT_MS, errorFor, isHtmlPage, transportError } from "@myhoodora/api-contract/errors";
 import type { User } from "@firebase/auth";
@@ -49,6 +50,7 @@ async function request<T>(url: string, user: User | null, init: RequestInitWithJ
   const allHeaders: Record<string, string> = {
     Accept: "application/json",
     ...(token && { Authorization: `Bearer ${token}` }),
+    ...analyticsHeader(),
     ...(json !== undefined && { "Content-Type": "application/json" }),
     ...(headers as Record<string, string> | undefined),
   };

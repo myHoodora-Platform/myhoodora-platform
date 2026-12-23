@@ -71,6 +71,11 @@ export function badgeShareText(badgeText: string, hoodName: string | undefined, 
   return `I'm a ${badgeText} on myHoodora${hoodName ? `, the app for ${hoodName}` : ""} 🏠 Join me and our neighbours: ${link}`;
 }
 
+/** The message that goes with an invite link, the same from web and mobile. The link's own picture says the rest. */
+export function inviteShareText(hoodName: string | undefined, link: string, code: string): string {
+  return `Hi neighbour 👋 I'm on myHoodora${hoodName ? `, the app for neighbours in ${hoodName}` : ", the app for our neighbourhood"}. It's where we share safety alerts, artisans we trust and things for sale nearby. Join me: ${link}\n\nMy invite code: ${code}`;
+}
+
 /** POST /invites/claim. Either a code or (from "Who invited you?") a neighbour in their Hood. */
 export interface ClaimInviteInput {
   code?: string;

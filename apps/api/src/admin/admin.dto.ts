@@ -2,6 +2,7 @@ import { Type } from "class-transformer";
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -27,9 +28,11 @@ import { ACCOUNT_STATUSES, ROLES, VERIFICATION_STATUSES } from "../shared/authz/
 import { PageQuery } from "../shared/http/pagination";
 import { MAX_REQUIRE_AFTER_DAYS } from "../platform/app-version-rules";
 import { MAX_BLOCKED_TERM_LENGTH, MAX_BLOCKED_TERMS } from "../moderation/content-filter";
+import { MAX_BLOCKED_SITES } from "../moderation/blocked-sites";
 import { HOOD_STATUSES, NIGERIAN_STATES } from "../hoods/schemas/hood.schema";
 import { TARGET_TYPES } from "../moderation/moderation-registry";
 import { CASE_STATUSES, MODERATION_ACTIONS } from "../moderation/moderation.schemas";
+import { BROADCAST_CHANNELS, BROADCAST_PLACES, type BroadcastChannel } from "./broadcast-rules";
 
 const boolean = ({ value }: { value: unknown }) => value === true || value === "true";
 
@@ -212,6 +215,31 @@ export class SettingsDto {
   @MaxLength(MAX_BLOCKED_TERM_LENGTH, { each: true })
   blockedTerms?: string[];
 
+  /** Admins' extra Kindness Reminder words: the writer is asked to think again, and can still post. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_BLOCKED_TERMS)
+  @IsString({ each: true })
+  @MaxLength(MAX_BLOCKED_TERM_LENGTH, { each: true })
+  nudgeTerms?: string[];
+
+  /**
+   * Sites people can't link to. Posts, comments and messages linking there are refused, and they never get a
+   * preview card. Any form is fine (`https://www.scam.ng/win`): it's kept as the bare site, which covers its subdomains.
+   * @example ["scam.ng"]
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_BLOCKED_SITES)
+  @IsString({ each: true })
+  @MaxLength(253, { each: true })
+  blockedSites?: string[];
+
+  /** Send the daily/weekly neighbourhood digest email (contract §58). Off until switched on. */
+  @IsOptional()
+  @IsBoolean()
+  digestOn?: boolean;
+
   /** "Get the app" prompts on the mobile website. */
   @IsOptional()
   @ValidateNested()
@@ -229,7 +257,7 @@ export class SettingsDto {
 }
 
 class AudienceDto {
-  @IsIn(["all", "hood", "user"]) type!: "all" | "hood" | "user";
+  @IsIn(["all", "hood", "user", "unverified"]) type!: "all" | "hood" | "user" | "unverified";
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsMongoId({ each: true }) hoodIds?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) uids?: string[];
 }
@@ -238,6 +266,16 @@ export class BroadcastDto {
   @IsString() @Length(3, 60) title!: string;
   @IsString() @Length(10, 1000) body!: string;
   @ValidateNested() @Type(() => AudienceDto) audience!: AudienceDto;
+  /** "app": notifications list and push (the default). "email": only people who said yes to news by email. */
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayUnique() @IsIn(BROADCAST_CHANNELS, { each: true }) channels?: BroadcastChannel[];
+  /** Where tapping it goes. Default: the notifications list. */
+  @IsOptional() @IsIn(BROADCAST_PLACES) href?: string;
+}
+
+export class BroadcastTestDto {
+  @IsString() @Length(3, 60) title!: string;
+  @IsString() @Length(10, 1000) body!: string;
+  @IsOptional() @IsIn(BROADCAST_PLACES) href?: string;
 }
 
 export class EstimateDto {
@@ -271,4 +309,27 @@ export class AppealDecisionDto {
 
 export class HoodLeadsDto {
   @IsArray() @ArrayMaxSize(15) @IsString({ each: true }) uids!: string[];
+}
+
+/** `POST /admin/settings/words/check`: try a sentence against the word lists. Nothing is stored. */
+export class WordsCheckDto {
+  @IsString()
+  @MaxLength(2000)
+  text!: string;
+
+  /** Unsaved blocked words to try in place of the saved ones. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_BLOCKED_TERMS)
+  @IsString({ each: true })
+  @MaxLength(MAX_BLOCKED_TERM_LENGTH, { each: true })
+  blockedTerms?: string[];
+
+  /** Unsaved nudge words to try in place of the saved ones. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_BLOCKED_TERMS)
+  @IsString({ each: true })
+  @MaxLength(MAX_BLOCKED_TERM_LENGTH, { each: true })
+  nudgeTerms?: string[];
 }

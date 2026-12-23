@@ -6,6 +6,7 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { fonts, MIN_TOUCH, tint, useTheme, type Theme } from "@/shared/theme/theme";
 import { AuthorBadge } from "@/shared/ui/author-badge";
 import { Avatar } from "@/shared/ui/avatar";
+import { LinkedParts } from "@/shared/ui/linked-text";
 import { Text } from "@/shared/ui/text";
 import { timeAgo } from "@/shared/utils/time";
 import { useAuth } from "@/core/auth/auth-provider";
@@ -166,7 +167,7 @@ export function PostText({ post, lines, size = 16 }: { post: ApiPost; lines?: nu
     <>
       <PostResolved post={post} />
       <Text style={{ fontSize: size, lineHeight: Math.round(size * 1.45) }} numberOfLines={lines} selectable>
-        {postText(post)}
+        <LinkedParts text={postText(post)} />
       </Text>
     </>
   );

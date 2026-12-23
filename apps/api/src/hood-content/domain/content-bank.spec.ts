@@ -47,6 +47,21 @@ describe("parseContentBank", () => {
     ]);
   });
 
+  it("reads the Hood Team's follow-up answer, on any line of the item", () => {
+    const { items, problems } = parseContentBank(
+      ["### S12 · starter · recommendation", "Who's the best tailor around {hood}?", "Follow-up: I'll start: Mama Ayo in the market, fast and fair 🧵", "### D03 · daily · poll · poll 2d", "Follow-up: Suya by the junction, no contest 🔥", "Best suya spot?", "Poll: Junction | Estate gate"].join("\n"),
+    );
+    expect(problems).toEqual([]);
+    expect(items[0]).toMatchObject({ code: "S12", body: "Who's the best tailor around {hood}?", followUp: "I'll start: Mama Ayo in the market, fast and fair 🧵" });
+    expect(items[1]).toMatchObject({ code: "D03", body: "Best suya spot?", followUp: "Suya by the junction, no contest 🔥", pollOptions: ["Junction", "Estate gate"] });
+    expect(parseContentBank(["### S13 · starter · general", "Body"].join("\n")).items[0]).not.toHaveProperty("followUp");
+  });
+
+  it("refuses a follow-up longer than one short comment", () => {
+    const { problems } = parseContentBank(["### S14 · starter · general", "Body", `Follow-up: ${"x".repeat(501)}`].join("\n"));
+    expect(problems[0]?.problem).toMatch(/follow-up is longer than 500/);
+  });
+
   it("ignores code blocks (the format example)", () => {
     expect(parseContentBank(["```", "### X01 · starter · general", "Body", "```"].join("\n")).items).toEqual([]);
   });

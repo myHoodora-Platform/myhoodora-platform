@@ -1,7 +1,7 @@
 import { errorMessage } from "@myhoodora/api-contract/errors";
 import type { ApiPost } from "@myhoodora/api-contract/types";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, Bookmark, BookmarkMinus, CircleCheck, Ellipsis, Flag, Pencil, RotateCcw, Trash2 } from "lucide-react-native";
+import { Bell, BellOff, Bookmark, BookmarkMinus, CircleCheck, Ellipsis, Flag, Link2Off, Pencil, RotateCcw, Trash2 } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StyleSheet } from "react-native";
 import { useSignedInUser } from "@/core/auth/auth-provider";
@@ -9,7 +9,7 @@ import { useRouter } from "@/core/navigation/use-router";
 import { MIN_TOUCH, useTheme } from "@/shared/theme/theme";
 import { ActionSheet, type ActionItem } from "@/shared/ui/action-sheet";
 import { useToast } from "@/shared/ui/toast";
-import { deletePost, feedKeys, resolveAlert, updateFeedEntries } from "./feed-api";
+import { deletePost, feedKeys, resolveAlert, setPostLinkPreview, updateFeedEntries } from "./feed-api";
 import { ReportSheet } from "./report-sheet";
 import { usePostActions } from "./use-post-actions";
 import { updatePostEverywhere } from "./use-reaction";
@@ -61,6 +61,19 @@ export function PostMenuButton({ post, onDeleted }: { post: ApiPost; onDeleted?:
       toast(errorMessage(err), "error");
     }
   };
+  // Takes the card off at once; put back if the API says no.
+  const removeLinkCard = async () => {
+    const before = post.linkPreview;
+    updatePostEverywhere(client, post._id, (p) => ({ ...p, linkPreview: undefined }));
+    try {
+      const after = await setPostLinkPreview(user, post._id, false);
+      updatePostEverywhere(client, post._id, (p) => ({ ...p, linkPreview: after.linkPreview }));
+      toast("Link preview removed.");
+    } catch (err) {
+      updatePostEverywhere(client, post._id, (p) => ({ ...p, linkPreview: before }));
+      toast(errorMessage(err), "error");
+    }
+  };
   const alertActions: ActionItem[] =
     mine && post.category === "alert"
       ? [
@@ -84,6 +97,7 @@ export function PostMenuButton({ post, onDeleted }: { post: ApiPost; onDeleted?:
       ? [
           ...alertActions,
           { key: "edit", label: "Edit post", Icon: Pencil, onPress: () => router.push(`/p/${post._id}/edit`) },
+          ...(post.linkPreview ? [{ key: "unlink", label: "Remove link preview", hint: "The link stays in your post", Icon: Link2Off, onPress: () => void removeLinkCard() }] : []),
           { key: "delete", label: "Delete post", Icon: Trash2, destructive: true, onPress: remove },
         ]
       : // After the menu has slid away, so the two sheets don't overlap.

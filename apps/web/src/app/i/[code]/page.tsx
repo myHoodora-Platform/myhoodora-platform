@@ -4,7 +4,7 @@ import { getPublicInvite } from "@/lib/api/invites";
 
 /**
  * A neighbour's personal invite link, myhoodora.com/i/<code> (plan WP-E, path 1; `?src=qr` from a
- * printed poster, path 5). Public; never indexed. Whoever opens it gets their code remembered until
+ * printed poster, path 5). Public; never indexed. The picture in the chat is opengraph-image.tsx beside this. Whoever opens it gets their code remembered until
  * they've signed up.
  */
 type Props = { params: Promise<{ code: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -13,11 +13,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { code } = await params;
   const res = await getPublicInvite(code);
   const base: Metadata = { robots: { index: false, follow: false } };
-  if (res.status !== "ok") return { ...base, title: "Join your neighbours on myHoodora", description: "The app for your neighbourhood: safety alerts, trusted recommendations, things for sale and events near you." };
+  const words = { title: "Join your neighbours on myHoodora", description: "Safety alerts, artisans your neighbours trust, and things for sale near you. Free, for verified neighbours." };
+  if (res.status !== "ok") return { ...base, ...words, openGraph: { ...words, siteName: "myHoodora", url: "/register" }, twitter: { card: "summary_large_image", ...words } };
   const { inviter, hood } = res.invite;
-  const title = `${inviter.firstName} invited you to myHoodora`;
-  const description = hood ? `Join ${inviter.firstName} and your neighbours in ${hood.name}: safety alerts, trusted recommendations, things for sale and events near you.` : "Join your neighbours: safety alerts, trusted recommendations, things for sale and events near you.";
-  return { ...base, title, description, openGraph: { title, description, siteName: "myHoodora", url: `/i/${res.invite.code}` }, twitter: { card: "summary", title, description } };
+  const title = hood ? `${inviter.firstName} invited you to join ${hood.name} on myHoodora` : `${inviter.firstName} invited you to myHoodora`;
+  const { description } = words;
+  return { ...base, title, description, openGraph: { title, description, siteName: "myHoodora", url: `/i/${res.invite.code}` }, twitter: { card: "summary_large_image", title, description } };
 }
 
 export default async function Page({ params, searchParams }: Props) {

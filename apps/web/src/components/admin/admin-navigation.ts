@@ -1,5 +1,6 @@
 import type { ComponentType, SVGProps } from "react";
 import {
+  Activity,
   BadgeDollarSign,
   BarChart3,
   Building2,
@@ -20,6 +21,7 @@ import {
   Siren,
   SlidersHorizontal,
   Sparkles,
+  TreePine,
   Trophy,
   UserCheck,
   UserCog,
@@ -105,6 +107,8 @@ export const ADMIN_NAV: AdminNavSection[] = [
       { title: "Hood content", href: "/admin/hood-content", icon: Sparkles },
       { title: "Invites", href: "/admin/invites", icon: UserPlus },
       { title: "Launch challenge", href: "/admin/engagement", icon: Trophy },
+      { title: "Festive hub", href: "/admin/festive", icon: TreePine },
+      { title: "Announcements", href: "/admin/announcements", icon: Megaphone, capability: "engagement.manage" },
       { title: "Activation", href: "/admin/dashboards", icon: Gauge },
     ],
   },
@@ -156,7 +160,10 @@ export const ADMIN_NAV: AdminNavSection[] = [
   },
   {
     label: "Insights",
-    items: [{ title: "Insights", href: "/admin/insights", icon: BarChart3 }],
+    items: [
+      { title: "Insights", href: "/admin/insights", icon: BarChart3 },
+      { title: "Analytics", href: "/admin/analytics", icon: Activity },
+    ],
   },
   {
     label: "Settings",

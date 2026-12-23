@@ -105,6 +105,9 @@ export class CreatePostDto {
   @ArrayMaxSize(10)
   @IsUrl({ protocols: ["https"], require_protocol: true }, { each: true })
   mediaUrls?: string[];
+
+  /** false: the author removed the preview card for the post's first link (the composer's ✕). Absent: it gets one. */
+  @IsOptional() @IsBoolean() linkPreview?: boolean;
 }
 
 export class FeedQuery extends CursorQuery {
@@ -140,6 +143,9 @@ export class EditPostDto {
   message?: string;
 
   @IsOptional() @IsIn(POST_VISIBILITIES) visibility?: PostVisibility;
+
+  /** false: remove the link's preview card. true: bring it back. */
+  @IsOptional() @IsBoolean() linkPreview?: boolean;
 }
 
 /** PUT /posts/:id/follow: hear about new comments (true) or nothing more from this post (false). */

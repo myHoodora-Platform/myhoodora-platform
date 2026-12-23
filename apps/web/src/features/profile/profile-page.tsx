@@ -27,6 +27,7 @@ import { ApiError, errorMessage } from "@/lib/api/client";
 import { getPublicProfile } from "@/lib/api/users";
 import { formatMonthYear } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
+import { AchievementsRow } from "./achievement-badge";
 import type { PublicProfile } from "@/lib/api/types";
 
 export function ProfilePage({ uid }: { uid: string }) {
@@ -164,6 +165,8 @@ export function ProfilePage({ uid }: { uid: string }) {
           {shown.bio && <p className="text-[15px] text-foreground/85">{shown.bio}</p>}
         </div>
       </header>
+
+      {!isBlocked && <AchievementsRow achievements={shown.achievements} />}
 
       <section aria-labelledby="profile-posts" className="space-y-3">
         <h2 id="profile-posts" className="text-base font-bold">

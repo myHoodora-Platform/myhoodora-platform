@@ -29,6 +29,8 @@ export interface NotifyInput {
   dedupeKey?: (uid: string) => string;
   kind?: NotificationKind;
   subjectId?: string;
+  /** Groups this send with others of the same thing in the push figures, e.g. "prompt:<id>". */
+  ref?: string;
   /** Optional email, sent only if the recipient's preferences allow it (or `forceEmail`). */
   email?: { type: string; render: (name?: string) => RenderedEmail; idempotencyKey: (uid: string) => string; force?: boolean };
 }
@@ -64,9 +66,11 @@ const WRITE_BATCH = 1_000;
 const MAX_ACTORS = 50;
 /** Faces sent with each notification (the client stacks two or three). */
 const ACTORS_SHOWN = 3;
-/** The schema's limits. Callers build titles from names and reasons of any length; they are shortened here, never refused. */
+/** Callers build titles from names and reasons of any length; they are shortened here, never refused. */
 const MAX_TITLE = 140;
 const MAX_BODY = 280;
+/** A broadcast is kept whole in the list (the schema's limit); only its push is shortened, to MAX_BODY. */
+const MAX_BULK_BODY = 1_000;
 
 function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -160,7 +164,7 @@ export class NotificationsService implements OnModuleInit {
     const pushTo = recipients
       .filter((r) => !input.category || (r.preferences?.notifications?.[input.category]?.push ?? DEFAULT_PREFERENCES.notifications[input.category].push))
       .map((r) => r.uid);
-    this.push.deliver(pushTo, { title, body, href: input.href, type: input.type, kind: input.kind, subjectId: input.subjectId });
+    this.push.deliver(pushTo, { title, body, href: input.href, type: input.type, kind: input.kind, subjectId: input.subjectId, ref: input.ref });
     return recipients.length;
   }
 
@@ -169,19 +173,23 @@ export class NotificationsService implements OnModuleInit {
    * per-person queries. `dedupeKey(uid)` makes it safe to run twice: rows that already exist
    * are skipped, never duplicated. Returns how many were newly written.
    */
-  async notifyBulk(input: { uids: string[]; type: NotificationType; title: string; body?: string; href: string; dedupeKey: (uid: string) => string }): Promise<number> {
+  async notifyBulk(input: { uids: string[]; type: NotificationType; title: string; body?: string; href: string; dedupeKey: (uid: string) => string; ref?: string; image?: string }): Promise<number> {
     if (!input.uids.length) return 0;
-    const rows = input.uids.map((uid) => ({ uid, type: input.type, title: input.title, body: input.body, href: input.href, dedupeKey: input.dedupeKey(uid) }));
+    const title = clip(input.title, MAX_TITLE);
+    const body = input.body === undefined ? undefined : clip(input.body, MAX_BULK_BODY);
+    const rows = input.uids.map((uid) => ({ uid, type: input.type, title, body, href: input.href, dedupeKey: input.dedupeKey(uid) }));
     const written = await this.insertSkippingDuplicates(rows);
     this.realtime.toUsers(input.uids, "notification.created");
-    this.push.deliver(input.uids, { title: input.title, body: input.body, href: input.href, type: input.type });
+    this.push.deliver(input.uids, { title, body: body === undefined ? undefined : clip(body, MAX_BODY), href: input.href, type: input.type, ref: input.ref, image: input.image });
     return written;
   }
 
   /** Insert rows that carry a `dedupeKey`; ones already there are left alone. Returns how many were new. */
   private async insertSkippingDuplicates(rows: Partial<Notification>[]): Promise<number> {
     try {
-      await this.notifications.insertMany(rows, { ordered: false });
+      // Without throwOnValidationError, an unordered insertMany drops a row the schema refuses and says
+      // nothing: the sender is told "delivered" and nobody has it (H-1, December 2026).
+      await this.notifications.insertMany(rows, { ordered: false, throwOnValidationError: true });
       return rows.length;
     } catch (err) {
       // ordered:false keeps going past duplicates; anything else is a real failure.

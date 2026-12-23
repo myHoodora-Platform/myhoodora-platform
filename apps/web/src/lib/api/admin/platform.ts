@@ -1,5 +1,6 @@
 import type { User } from "firebase/auth";
-import { ApiError } from "../client";
+import type { EngagementInsights } from "@myhoodora/api-contract/activity";
+import { ApiError, apiFetch } from "../client";
 import { isLive } from "../config";
 import { actorOf, adminGet, adminSend, forbidden, mock, notFound } from "./http";
 import {
@@ -18,7 +19,7 @@ import {
   signupSources,
 } from "./mock-db";
 import { listAlerts } from "./content";
-import type { AdminNeighbour, AdminOverview, AdminRole, HoodSpread, Insights, PlatformSettings, SignupEntry } from "./types";
+import type { AdminNeighbour, AdminOverview, AdminRole, HoodSpread, Insights, PlatformSettings, SignupEntry, WordsCheck } from "./types";
 
 const DAY = 86_400_000;
 const within = (iso: string, fromDaysAgo: number, toDaysAgo: number) => {
@@ -65,13 +66,24 @@ export async function getOverview(user: User): Promise<AdminOverview> {
   });
 }
 
-/** live: GET /admin/insights */
+/** Who opens the app, who answers, pushes and emails (contract §51). Live only. */
+export async function getEngagementInsights(user: User, days: number, everyone: boolean): Promise<EngagementInsights> {
+  if (!isLive("admin.insights")) throw new ApiError("Activity needs the live API. Turn off preview mode to see it.", 503, "server");
+  return adminGet(user, "/insights/engagement", { days, ...(everyone && { everyone: "true" }) });
+}
+
+/** Leave one of our own test accounts out of the figures. */
+export async function setTestAccount(user: User, uid: string, on: boolean): Promise<void> {
+  if (isLive("admin.insights")) await apiFetch(user, `/admin/insights/test-accounts/${encodeURIComponent(uid)}`, { method: "PUT", json: { on } });
+}
+
 /** Where neighbours are now, by Hood, city and state (contract §50). Live only. */
 export async function getHoodSpread(user: User): Promise<HoodSpread> {
   if (!isLive("admin.insights")) throw new ApiError("The neighbour spread needs the live API. Turn off preview mode to see it.", 503, "server");
   return adminGet(user, "/insights/spread");
 }
 
+/** live: GET /admin/insights */
 export async function getInsights(user: User): Promise<Insights> {
   if (isLive("admin.insights")) return adminGet(user, "/insights");
   return mock(() => {
@@ -152,6 +164,24 @@ export async function updatePlatformSettings(user: User, next: PlatformSettings,
     savePlatformSettings(next);
     return next;
   }, 300);
+}
+
+/**
+ * live: POST /admin/settings/words/check (admin only), with the lists as they are on screen. The mock only
+ * looks for whole words from the lists, so it can show the panel without the API.
+ */
+export async function checkWords(user: User, body: { text: string; blockedTerms: string[]; nudgeTerms: string[] }, role: AdminRole): Promise<WordsCheck> {
+  if (isLive("admin.settings")) return adminSend(user, "/settings/words/check", body, "POST");
+  return mock(() => {
+    if (role === "moderator") forbidden();
+    const words = ` ${body.text.toLowerCase().replace(/[^\p{L}\p{N}\p{Extended_Pictographic}]+/gu, " ")} `;
+    const hit = (list: string[]) => list.find((t) => words.includes(` ${t.toLowerCase().replace(/\*$/, "")}`)) ?? null;
+    const blocked = hit(body.blockedTerms);
+    const nudged = hit(body.nudgeTerms);
+    const nudge = nudged ? { reasons: ["insult" as const], term: nudged } : null;
+    if (blocked) return { verdict: "blocked", source: "admin", term: blocked, nudge };
+    return { verdict: nudge ? "nudge" : "fine", source: null, term: null, nudge };
+  }, 200);
 }
 
 /** live: POST /admin/settings/app-updates/check (admin only): the API checks both stores now. The mock only stamps the time. */

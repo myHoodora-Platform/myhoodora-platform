@@ -17,7 +17,7 @@ type EventRow = Pick<FeedPost, "authorUid" | "neighborhoodId" | "message" | "con
 type RsvpRow = Pick<Rsvp, "uid" | "status" | "remindersSent" | "updatedAt"> & { _id: Types.ObjectId };
 
 /** "Sat 4 Oct, 4:00 pm" in Nigerian time, whatever the server's clock zone. */
-const whenLabel = (d: Date) =>
+export const whenLabel = (d: Date) =>
   new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(d);
 
 /** The event's name: its first sentence, kept short (the same idea as the web event card). */

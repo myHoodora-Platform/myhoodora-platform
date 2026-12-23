@@ -27,8 +27,10 @@ const toIso = (day: string) => (day ? new Date(`${day}T00:00:00+01:00`).toISOStr
 export function InvitesLeaderboardPage() {
   const { user } = useAuth();
   const [since, setSince] = useState(CHALLENGE_START);
-  const query = { from: toIso(since) };
-  const board = useAdminQuery((u) => getInviteLeaderboard(u, query), `invites:${since}`);
+  const [until, setUntil] = useState("");
+  // Through the end of that day.
+  const query = { from: toIso(since), to: until ? new Date(Date.parse(toIso(until)!) + 86_400_000).toISOString() : undefined };
+  const board = useAdminQuery((u) => getInviteLeaderboard(u, query), `invites:${since}:${until}`);
   const flags = useAdminQuery((u) => getInviteFlags(u), "invite-flags");
   const [downloading, setDownloading] = useState(false);
 
@@ -59,6 +61,9 @@ export function InvitesLeaderboardPage() {
       <div className="flex flex-wrap items-end gap-4">
         <Field label="Invites made since" htmlFor="invites-since" hint="The challenge began on 17 Nov.">
           <input id="invites-since" type="date" value={since} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setSince(e.target.value)} className={fieldInputClass} />
+        </Field>
+        <Field label="Until" htmlFor="invites-until" hint="Leave empty for today.">
+          <input id="invites-until" type="date" value={until} min={since} onChange={(e) => setUntil(e.target.value)} className={fieldInputClass} />
         </Field>
         {board.data && (
           <dl className="flex gap-6 pb-2 text-sm">

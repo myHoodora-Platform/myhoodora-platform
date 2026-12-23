@@ -53,10 +53,10 @@ export const AUDIENCES: { id: PostVisibility; label: string; hint: string }[] = 
   { id: "anyone", label: "Anyone", hint: "Anyone can read it, even without an account. Names show as initials to people who aren't signed in." },
 ];
 
-/** Events are for everyone by default; everything else for the neighbourhood. Alerts never leave it. */
+/** Events are for everyone by default; everything else for the neighbourhood and the ones next to it. Alerts never leave the neighbourhood. */
 export function audienceFor(d: Pick<Draft, "category" | "audience">): PostVisibility {
   if (d.category === "alert") return "neighbourhood";
-  return d.audience ?? (d.category === "event" ? "anyone" : "neighbourhood");
+  return d.audience ?? (d.category === "event" ? "anyone" : "nearby");
 }
 
 export const blankDraft = (category: PostCategory = "general"): Draft => ({

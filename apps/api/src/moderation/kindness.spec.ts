@@ -1,4 +1,4 @@
-import { checkKindness } from "./kindness";
+import { checkKindness, setAdminNudgeTerms } from "./kindness";
 
 describe("checkKindness", () => {
   it("passes ordinary neighbourly posts", () => {
@@ -27,4 +27,17 @@ describe("checkKindness", () => {
   it("reports every reason that applies", () => {
     expect(checkKindness("YOU ARE A STUPID MAN AND I WILL BEAT YOU").reasons).toEqual(["insult", "threat", "shouting"]);
   });
+
+  it("nudges on admins' words too, folded like blocked words", () => {
+    expect(checkKindness("You be mugu").reasons).toEqual(["insult"]);
+    expect(checkKindness("Na olodo you be, ashewo").reasons).toEqual(["insult"]);
+    setAdminNudgeTerms(["ewu*"]);
+    expect(checkKindness("You be EWUUU").reasons).toEqual(["insult"]);
+    expect(checkKindness("Ewuro soup tonight").reasons).toEqual(["insult"]); // "ewu*" is a prefix term
+    setAdminNudgeTerms(["ewu"]);
+    expect(checkKindness("Ewuro soup tonight").flagged).toBe(false);
+    setAdminNudgeTerms([]);
+    expect(checkKindness("You be ewu").reasons).toEqual(["insult"]); // built in
+  });
 });
+

@@ -1,15 +1,11 @@
-import type { Conversation } from "@myhoodora/api-contract/types";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Search, ShieldCheck, X } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
-import { useSignedInUser } from "@/core/auth/auth-provider";
 import { MIN_TOUCH, tint, useTheme } from "@/shared/theme/theme";
 import { Avatar } from "@/shared/ui/avatar";
-import { EmptyState } from "@/shared/ui/states";
+import { EmptyState, ErrorState } from "@/shared/ui/states";
 import { Text } from "@/shared/ui/text";
-import { searchNeighbours } from "@/features/account/account-api";
-import { chatKeys, otherPerson } from "./chat-api";
+import { useNeighbourRows } from "./use-neighbour-rows";
 
 export interface PickedPerson {
   uid: string;
@@ -17,18 +13,9 @@ export interface PickedPerson {
   photoURL?: string;
 }
 
-function useDebounced(value: string, ms = 300): string {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, ms]);
-  return settled;
-}
-
 /**
- * Choose several neighbours (a new group, or people to add to one): search by name, or pick from
- * people you've talked to lately. The chosen show as chips above; `exclude` (already in the group)
+ * Choose several neighbours (a new group, or people to add to one): people you've talked to
+ * lately, then everyone in your Hood; or search by name. The chosen show as chips above; `exclude` (already in the group)
  * can't be chosen. Up to `max`.
  */
 export function PeoplePicker({
@@ -47,22 +34,8 @@ export function PeoplePicker({
   paddingBottom?: number;
 }) {
   const t = useTheme();
-  const user = useSignedInUser();
-  const client = useQueryClient();
   const [text, setText] = useState("");
-  const q = useDebounced(text.trim());
-  const found = useQuery({ queryKey: ["neighbours", q], queryFn: () => searchNeighbours(user, q), enabled: q.length >= 2, placeholderData: keepPreviousData });
-  const recent = (client.getQueryData<Conversation[]>(chatKeys.list(false)) ?? [])
-    .filter((c) => c.kind !== "group")
-    .map((c) => otherPerson(c, user.uid))
-    .filter((p, i, all): p is NonNullable<typeof p> => !!p && all.findIndex((x) => x?.uid === p.uid) === i)
-    .slice(0, 12)
-    .map((p) => ({ uid: p.uid, displayName: p.displayName, photoURL: p.photoURL, line: "You've talked before", verified: false }));
-  const searching = q.length >= 2;
-  const people = (searching
-    ? (found.data ?? []).map((p) => ({ uid: p.uid, displayName: p.displayName, photoURL: p.photoURL, line: p.neighborhoodName, verified: !!p.verified }))
-    : recent
-  ).filter((p) => p.uid !== user.uid && !exclude.includes(p.uid));
+  const list = useNeighbourRows(text, 5, exclude);
   const isPicked = (uid: string) => picked.some((p) => p.uid === uid);
   const toggle = (p: PickedPerson) => {
     if (isPicked(p.uid)) onChange(picked.filter((x) => x.uid !== p.uid));
@@ -97,20 +70,31 @@ export function PeoplePicker({
             accessibilityLabel="Search neighbours by name"
             style={[styles.input, { color: t.colors.foreground, fontFamily: t.fonts.regular }]}
           />
-          {found.isFetching ? <ActivityIndicator size="small" color={t.colors.primary} /> : null}
+          {list.fetching ? <ActivityIndicator size="small" color={t.colors.primary} /> : null}
         </View>
-        <Text variant="caption" tone="muted" style={styles.section}>
-          {picked.length >= max ? `That's the most for one group (${max})` : searching ? "Neighbours" : people.length ? "Recent" : ""}
-        </Text>
+        {picked.length >= max ? (
+          <Text variant="caption" tone="muted">
+            {`That's the most for one group (${max})`}
+          </Text>
+        ) : null}
       </View>
       <FlatList
-        data={people}
-        keyExtractor={(p) => p.uid}
+        data={list.rows}
+        keyExtractor={(r) => r.key}
+        onEndReached={list.more}
+        onEndReachedThreshold={0.6}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         style={styles.flex}
         contentContainerStyle={[styles.grow, { paddingBottom }]}
-        renderItem={({ item }) => {
+        renderItem={({ item: row }) => {
+          if ("heading" in row)
+            return (
+              <Text variant="caption" tone="muted" style={styles.section} accessibilityRole="header">
+                {row.heading}
+              </Text>
+            );
+          const item = row.person;
           const on = isPicked(item.uid);
           return (
             <Pressable
@@ -142,11 +126,13 @@ export function PeoplePicker({
           );
         }}
         ListEmptyComponent={
-          searching && found.data ? (
-            <EmptyState title={`No neighbours called “${q}”`} body="You can add neighbours who accept messages from you." />
-          ) : !searching ? (
-            <EmptyState title="Who's in it?" body="Type a neighbour's name to find them." />
-          ) : null
+          list.failed ? (
+            <ErrorState error={list.failed} onRetry={list.retry} title="Couldn't load your neighbours" />
+          ) : !list.settled ? null : list.searching ? (
+            <EmptyState title={`No neighbours called “${list.q}”`} body="You can add neighbours who accept messages from you." />
+          ) : (
+            <EmptyState title="Nobody here yet" body="Neighbours in your Hood appear here once they've verified their address." />
+          )
         }
       />
     </>
@@ -163,7 +149,7 @@ const styles = StyleSheet.create({
   chipName: { flexShrink: 1 },
   box: { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 14, paddingHorizontal: 14, minHeight: MIN_TOUCH },
   input: { flex: 1, fontSize: 16, paddingVertical: 8 },
-  section: { textTransform: "uppercase" },
+  section: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, fontWeight: "600" },
   inline: { flexDirection: "row", alignItems: "center", gap: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10, minHeight: MIN_TOUCH + 16 },
   tick: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, alignItems: "center", justifyContent: "center" },

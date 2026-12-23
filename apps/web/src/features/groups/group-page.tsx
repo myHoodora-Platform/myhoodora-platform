@@ -1,5 +1,6 @@
 "use client";
 
+import { LinkedText } from "@/components/shared/linked-text";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -166,7 +167,7 @@ export function GroupPage({ id }: { id: string }) {
               <span>{cat.label}</span>
             </p>
           </div>
-          <p className="text-[15px] whitespace-pre-wrap text-foreground/85">{group.description}</p>
+          <p className="text-[15px] whitespace-pre-wrap text-foreground/85"><LinkedText text={group.description} /></p>
           <div className="flex flex-wrap gap-2">
             {!group.isAdmin && !showInviteBanner && (
               <GroupJoinButton group={group} size="default" onChange={(membership) => setGroup({ ...group, membership })} />
@@ -261,7 +262,7 @@ export function GroupPage({ id }: { id: string }) {
                         </button>
                       )}
                     </div>
-                    <p className="text-[15px] whitespace-pre-wrap">{p.content}</p>
+                    <p className="text-[15px] whitespace-pre-wrap"><LinkedText text={p.content} /></p>
                   </li>
                 );
               })}

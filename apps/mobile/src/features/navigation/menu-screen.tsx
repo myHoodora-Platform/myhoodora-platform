@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react-native";
-import { Bookmark, CalendarDays, ChevronRight, Gavel, UserPlus, HelpCircle, Info, LifeBuoy, Settings, ShieldCheck, ShoppingBag, Siren, Sparkles, Store, Users } from "lucide-react-native";
+import { Bookmark, CalendarDays, ChevronRight, Gavel, UserPlus, HelpCircle, Info, LifeBuoy, PartyPopper, Settings, ShieldCheck, ShoppingBag, Siren, Sparkles, Store, Users } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -18,6 +18,7 @@ import { Text } from "@/shared/ui/text";
 import { openWeb } from "@/shared/utils/open-web";
 import { getLeadStatus, moderationKeys } from "@/features/moderation/moderation-api";
 import { accountKeys, getAppConfig } from "@/features/account/account-api";
+import { useCampaignBanner } from "@/features/campaign/campaign-api";
 import { useMyBadge } from "@/features/invites/use-my-badge";
 import { TabHeader } from "./top-actions";
 
@@ -58,6 +59,7 @@ export function MenuScreen() {
   // Hood Leads see their review queue here (the web's user menu); nobody else sees the row.
   const lead = useQuery({ queryKey: moderationKeys.leadStatus, queryFn: () => getLeadStatus(user), enabled: verified, staleTime: 5 * 60_000 });
   const badge = useMyBadge(verified);
+  const campaign = useCampaignBanner();
 
   return (
     <SafeAreaView style={[styles.flex, { backgroundColor: t.colors.canvas }]} edges={["top"]}>
@@ -88,6 +90,7 @@ export function MenuScreen() {
 
         <SettingsGroup>
           <SettingsRow Icon={UserPlus} label="Invite neighbours" description="Your invite code, and who joined with it" onPress={() => router.push("/invite")} />
+          {campaign ? <SettingsRow Icon={PartyPopper} label={campaign.title} description={campaign.tagline} onPress={() => router.push("/festive")} /> : null}
         </SettingsGroup>
 
         {lead.data?.isLead ? (

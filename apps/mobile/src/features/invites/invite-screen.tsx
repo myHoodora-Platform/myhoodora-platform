@@ -1,6 +1,7 @@
-import { badgeShareText, BUILDER_INVITES } from "@myhoodora/api-contract/invites";
+import { badgeShareText, BUILDER_INVITES, inviteShareText } from "@myhoodora/api-contract/invites";
 import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
+import { Image } from "expo-image";
 import * as WebBrowser from "expo-web-browser";
 import { config } from "@/core/config/env";
 import { Check, Copy, UserPlus } from "lucide-react-native";
@@ -65,7 +66,7 @@ function Body() {
 
   const s = summary.data;
   const hoodName = hood.data?.name;
-  const message = `Join me on myHoodora${hoodName ? `, the app for ${hoodName}` : ""}: safety alerts, trusted recommendations and things for sale near us. ${s.link}\n\nMy invite code: ${s.code}`;
+  const message = inviteShareText(hoodName, s.link, s.code);
   const whatsapp = () => shareOnWhatsApp(message);
   const copyCode = async () => {
     await Clipboard.setStringAsync(s.code);
@@ -117,6 +118,8 @@ function Body() {
         </Text>
       </View>
 
+      <SharePreview code={s.code} message={message} />
+
       <View style={[styles.card, { backgroundColor: t.colors.card, borderColor: t.colors.border }]}>
         <Text variant="heading">Your neighbours</Text>
         <View style={styles.stats}>
@@ -166,6 +169,30 @@ function Body() {
         ) : null}
       </View>
     </ScrollView>
+  );
+}
+
+/**
+ * What arrives in the chat: the picture WhatsApp fetches for the link, over the same words. The web
+ * draws the picture; if it can't be loaded, the words still show.
+ */
+function SharePreview({ code, message }: { code: string; message: string }) {
+  const t = useTheme();
+  const [failed, setFailed] = useState(false);
+  return (
+    <View style={[styles.card, { backgroundColor: t.colors.card, borderColor: t.colors.border }]}>
+      <Text variant="heading">What your neighbours will see</Text>
+      <View style={[styles.chat, { backgroundColor: t.scheme === "dark" ? "#0b141a" : "#e7ddd3" }]}>
+        <View style={styles.bubble}>
+          {failed ? null : (
+            <Image source={`${config().webUrl}/i/${code}/opengraph-image`} style={styles.picture} contentFit="cover" onError={() => setFailed(true)} accessibilityLabel="The picture that comes with your link" />
+          )}
+          <Text variant="caption" style={styles.bubbleText}>
+            {message}
+          </Text>
+        </View>
+      </View>
+    </View>
   );
 }
 
@@ -262,6 +289,11 @@ const styles = StyleSheet.create({
   // on the left too: it also follows the last letter, which pulled the code off centre.
   code: { fontSize: 36, lineHeight: 46, letterSpacing: 6, paddingLeft: 6 },
   copy: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: MIN_TOUCH - 8 },
+  // A sent message as WhatsApp draws it: its own green and ink, in light and dark.
+  chat: { borderRadius: 14, padding: 10 },
+  bubble: { backgroundColor: "#d9fdd3", borderRadius: 10, borderTopRightRadius: 2, padding: 4, marginLeft: 16 },
+  picture: { width: "100%", aspectRatio: 1200 / 630, borderRadius: 8, backgroundColor: "#0b5a53" },
+  bubbleText: { color: "#111b21", paddingHorizontal: 6, paddingTop: 6, paddingBottom: 4 },
   center: { textAlign: "center" },
   stats: { flexDirection: "row", gap: 8 },
   stat: { flex: 1, borderRadius: 12, padding: 10, alignItems: "center" },

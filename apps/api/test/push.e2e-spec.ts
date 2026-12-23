@@ -68,7 +68,7 @@ describe("Push to the mobile app", () => {
     await t.http.post(`/api/posts/${post._id}/comments`).set(t.auth("bola")).send({ content: "I saw one by the pharmacy" }).expect(201);
     await t.pushSettled();
     expect(pushedTo("tok-ada")).toEqual([
-      { token: "tok-ada", title: "bola commented on your post", body: "I saw one by the pharmacy", data: { href: `/p/${post._id}`, type: "comment" } },
+      { token: "tok-ada", title: "bola commented on your post", body: "I saw one by the pharmacy", data: { href: `/p/${post._id}`, type: "comment", pushId: expect.any(String) } },
     ]);
   });
 

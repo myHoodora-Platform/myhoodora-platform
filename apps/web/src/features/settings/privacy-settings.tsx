@@ -12,6 +12,7 @@ import { useViewer } from "@/hooks/use-neighbourhood";
 import { errorMessage } from "@/lib/api/client";
 import { listBlocked, unblockUser, type Preferences } from "@/lib/api/settings";
 import { resolveAuthor } from "@/lib/api/users";
+import { setUsageConsent, useUsageConsent } from "@/lib/analytics/usage";
 import { ROUTES } from "@/lib/routes";
 import { Segmented, SettingsRow, SettingsSection, Switch } from "./ui";
 import { usePreferences } from "./use-preferences";
@@ -82,6 +83,7 @@ function BlockedList() {
 
 export function PrivacySettings() {
   const { prefs, error, change } = usePreferences();
+  const usage = useUsageConsent();
 
   if (error) return <ErrorState title="Couldn't load your settings" message={error} onRetry={() => window.location.reload()} />;
   if (!prefs) return <Skeleton className="h-96 rounded-2xl" />;
@@ -116,6 +118,14 @@ export function PrivacySettings() {
             label="Show neighbour since"
             checked={prefs.privacy.showNeighbourSince}
             onChange={(showNeighbourSince) => setPrivacy({ showNeighbourSince })}
+          />
+        </SettingsRow>
+        <SettingsRow label="Help improve myHoodora" description="Shares which pages you open in this browser and how long you stay, never your posts or messages. It stays with myHoodora.">
+          <Switch
+            label="Help improve myHoodora"
+            checked={usage.consent?.choice === "granted"}
+            disabled={!usage.loaded}
+            onChange={(on) => setUsageConsent(on ? "granted" : "denied", "settings")}
           />
         </SettingsRow>
       </SettingsSection>

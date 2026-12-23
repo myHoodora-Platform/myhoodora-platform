@@ -110,7 +110,8 @@ export class StaffUsersService {
         accountStatus: u.accountStatus,
         restrictedUntil: u.restrictedUntil?.toISOString(),
         joinedAt: (u.createdAt ?? new Date()).toISOString(),
-        lastActiveAt: u.updatedAt?.toISOString(),
+        // Not `updatedAt`: background jobs change the record of people who are long gone.
+        lastActiveAt: u.lastSeenAt?.toISOString(),
       };
     });
   }

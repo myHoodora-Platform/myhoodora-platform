@@ -28,7 +28,11 @@ export class Notification {
   @Prop({ required: true, maxlength: 140 })
   title!: string;
 
-  @Prop({ maxlength: 280 })
+  /**
+   * As long as the longest broadcast (MAX_BODY in notifications.service.ts): the list opens it in full.
+   * Everything else is shortened to 280 before it gets here.
+   */
+  @Prop({ maxlength: 1000 })
   body?: string;
 
   /** In-app route, e.g. /p/<id>. */

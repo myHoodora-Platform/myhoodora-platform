@@ -35,6 +35,7 @@ export function ReactionButton({ post, onReact }: ReactionButtonProps) {
     <div className="flex items-center">
       <button
         type="button"
+        data-track="post like"
         onClick={() => react(mine ? null : "like")}
         aria-pressed={!!mine}
         className={cn(
@@ -54,6 +55,7 @@ export function ReactionButton({ post, onReact }: ReactionButtonProps) {
           <button
             type="button"
             aria-label="Choose a reaction"
+            data-track="post choose reaction"
             className="flex h-10 w-8 items-center justify-center rounded-r-full text-muted-foreground transition-colors hover:bg-muted"
           >
             <ChevronDown className="size-4" />

@@ -11,6 +11,8 @@ import { cn } from "@myhoodora/ui/utils";
 import { EmojiPickerButton, insertAtCaret } from "@/components/shared/emoji-picker-button";
 import { Field, fieldAria, fieldInputClass } from "@/components/shared/field";
 import { PhotoPicker } from "@/components/shared/image-picker";
+import { LinkPreviewCard, LinkPreviewLoading } from "@/components/shared/link-preview-card";
+import { siteName, useLinkPreview } from "../use-link-preview";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { errorMessage } from "@/lib/api/client";
 import { submissionIds } from "@/lib/api/submission-id";
@@ -106,7 +108,7 @@ export function PostComposer({ initialCategory, initialMessage, onDone, onCancel
   // An alert's place (optional): a pin, or a street or area found on the map.
   const [place, setPlace] = useState<AlertPlace | null>(null);
   const messageEl = useRef<HTMLTextAreaElement | null>(null);
-  // Who can see it (Nextdoor's audiences). Null until they choose: events default to Anyone, the rest to the Hood.
+  // Who can see it (Nextdoor's audiences). Null until they choose: events default to Anyone, alerts stay in the Hood, the rest go to Nearby too.
   const [audience, setAudience] = useState<PostVisibility | null>(null);
   // A failed "Post" may still have reached the server (a timeout on a slow connection). Pressing it
   // again with the same draft sends the same id, so that is one post, and one alert to the Hood.
@@ -127,6 +129,7 @@ export function PostComposer({ initialCategory, initialMessage, onDone, onCancel
   const pollOptions = useFieldArray({ control, name: "pollOptions" });
   const category = watch("category");
   const alertCategory = watch("alertCategory");
+  const linkCard = useLinkPreview(user, watch("message"), category !== "poll" && mediaUrls.length === 0);
   const pollDays = watch("pollDays");
   const def = categoryDef(category);
 
@@ -156,6 +159,7 @@ export function PostComposer({ initialCategory, initialMessage, onDone, onCancel
         message: values.message,
         location: values.category === "alert" && place ? { lat: place.lat, lng: place.lng, ...(place.label && cleanPlaceLabel(place.label) && { label: cleanPlaceLabel(place.label) }) } : undefined,
         mediaUrls: values.category === "poll" ? [] : mediaUrls,
+        ...(linkCard.removed && { linkPreview: false }),
         meta: {
           category: values.category,
           alertCategory: values.category === "alert" ? (values.alertCategory as AlertCategory) : undefined,
@@ -175,7 +179,7 @@ export function PostComposer({ initialCategory, initialMessage, onDone, onCancel
           ? "Alert sent to your neighbours."
           : values.category === "poll"
             ? "Poll posted."
-            : "Posted to your neighbourhood.",
+            : POSTED_TO[audience ?? defaultAudience(values.category)],
       );
       onDone(post);
     } catch (err) {
@@ -281,6 +285,12 @@ export function PostComposer({ initialCategory, initialMessage, onDone, onCancel
           }}
         />
       </Field>
+
+      {linkCard.preview ? (
+        <LinkPreviewCard preview={linkCard.preview} onRemove={linkCard.remove} />
+      ) : (
+        linkCard.loading && linkCard.link && <LinkPreviewLoading site={siteName(linkCard.link)} />
+      )}
 
       {category === "poll" && (
         <fieldset className="space-y-2">
@@ -442,8 +452,14 @@ export function PostComposer({ initialCategory, initialMessage, onDone, onCancel
   );
 }
 
+const POSTED_TO: Record<PostVisibility, string> = {
+  neighbourhood: "Posted to your neighbourhood.",
+  nearby: "Posted to your neighbourhood and nearby.",
+  anyone: "Posted. Anyone can read it.",
+};
+
 function defaultAudience(category: PostCategory): PostVisibility {
-  return category === "event" ? "anyone" : "neighbourhood";
+  return category === "event" ? "anyone" : "nearby";
 }
 
 const AUDIENCES: { id: PostVisibility; label: string; hint: string; icon: typeof Lock }[] = [

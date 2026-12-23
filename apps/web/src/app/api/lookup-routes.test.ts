@@ -312,3 +312,63 @@ describe("GET /api/geocode reports its outcome to the API", () => {
   });
 });
 
+
+// Our own Hood names come first: "Masifa" in Ogbomoso is a Hood of ours that the geocoder doesn't know.
+describe("GET /api/geocode with an area that is one of our Hoods", () => {
+  const MASIFA = { name: "Masifa", lat: 8.1335, lng: 4.2401, radiusMeters: 1500 };
+  /** The API (knows Masifa, Ogbomoso), and a geocoder answering `geocoder` for the street and nothing for the area. */
+  const answers = (geocoder: () => Response | Promise<Response>, api: () => Response | Promise<Response> = () => Response.json({ hood: MASIFA })) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/internal/hood-by-name")) return api();
+        if (url.pathname.includes("/internal/")) return new Response(null, { status: 204 });
+        return url.searchParams.get("q")?.includes("Oke Ado") ? geocoder() : Response.json([]);
+      }),
+    );
+  const lookUp = () => geocode(get(`/api/geocode?${new URLSearchParams({ street: "4 Oke Ado Street", area: "Masifa", city: "Ogbomoso" })}`, { as: "sc:ada" }));
+  const asked = () => vi.mocked(globalThis.fetch).mock.calls.map(([u, init]) => ({ url: String(u), key: (init?.headers as Record<string, string> | undefined)?.["x-lookup-key"] }));
+
+  beforeEach(() => {
+    process.env.LOOKUP_OUTCOMES_KEY = "shared-key";
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    delete process.env.LOOKUP_OUTCOMES_KEY;
+  });
+
+  it("the geocoder can't find it: the Hood's middle, for them to place their home, not 404", async () => {
+    answers(() => Response.json([]));
+    const res = await lookUp();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ lat: 8.1335, lng: 4.2401, precision: "area", basis: "area" });
+    expect(asked()[0]).toEqual({ url: "http://api.test/api/internal/hood-by-name?name=Masifa&city=Ogbomoso", key: "shared-key" });
+  });
+
+  it("the street found inside the Hood: the street", async () => {
+    answers(() => Response.json([{ lat: "8.1370", lon: "4.2420" }]));
+    expect(await (await lookUp()).json()).toEqual(expect.objectContaining({ lat: 8.137, lng: 4.242, precision: "street" }));
+  });
+
+  it("a street of that name somewhere else: the Hood's middle, not the other place", async () => {
+    answers(() => Response.json([{ lat: "7.3775", lon: "3.9470" }])); // Ibadan
+    expect(await (await lookUp()).json()).toEqual({ lat: 8.1335, lng: 4.2401, precision: "area", basis: "area" });
+  });
+
+  it("the geocoder down: the Hood is answer enough", async () => {
+    answers(() => Promise.reject(new DOMException("The operation timed out.", "TimeoutError")));
+    expect((await lookUp()).status).toBe(200);
+  });
+
+  it("not one of ours, the API unreachable, or no key: as before", async () => {
+    answers(() => Response.json([]), () => Response.json({ hood: null }));
+    expect((await lookUp()).status).toBe(404);
+    answers(() => Response.json([]), () => Promise.reject(new Error("API down")));
+    expect((await lookUp()).status).toBe(404);
+    delete process.env.LOOKUP_OUTCOMES_KEY;
+    answers(() => Response.json([]));
+    expect((await lookUp()).status).toBe(404);
+    expect(asked().some((a) => a.url.includes("hood-by-name"))).toBe(false);
+  });
+});

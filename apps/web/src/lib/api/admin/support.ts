@@ -4,7 +4,7 @@ import { isLive } from "../config";
 import { mockId } from "../mock/store";
 import { actorOf, adminGet, adminSend, forbidden, mock, notFound } from "./http";
 import { addStartedThread, broadcasts, buildThreads, hoods, neighbourById, neighbours, paginate, patchThread, recordAudit, saveBroadcasts } from "./mock-db";
-import type { AdminRole, Broadcast, BroadcastAudience, InboxStatus, InboxThread, ListQuery, Page } from "./types";
+import type { AdminRole, Broadcast, BroadcastAudience, BroadcastChannel, InboxStatus, InboxThread, ListQuery, Page } from "./types";
 
 // ── Inbox ───────────────────────────────────────────────────────────────────
 
@@ -101,12 +101,14 @@ export async function updateThread(user: User, id: string, patch: Partial<Pick<I
 
 function reachOf(audience: BroadcastAudience): number {
   if (audience.type === "all") return hoods().filter((h) => h.status === "active").reduce((n, h) => n + h.stats.members, 0);
+  if (audience.type === "unverified") return neighbours().filter((n) => n.verificationStatus !== "verified").length;
   if (audience.type === "hood") return hoods().filter((h) => audience.hoodIds.includes(h.id)).reduce((n, h) => n + h.stats.members, 0);
   return audience.uids.length;
 }
 
 function labelOf(audience: BroadcastAudience): string {
   if (audience.type === "all") return "Everyone";
+  if (audience.type === "unverified") return "Not verified yet";
   if (audience.type === "hood") return hoods().filter((h) => audience.hoodIds.includes(h.id)).map((h) => h.name).join(", ");
   const names = neighbours().filter((n) => audience.uids.includes(n.uid)).map((n) => n.displayName);
   return names.join(", ");
@@ -119,9 +121,17 @@ export async function listBroadcasts(user: User): Promise<Broadcast[]> {
 }
 
 /** live: POST /admin/broadcasts/estimate */
-export async function estimateReach(user: User, audience: BroadcastAudience): Promise<number> {
-  if (isLive("admin.broadcasts")) return (await adminSend<{ estimatedReach: number }>(user, "/broadcasts/estimate", { audience })).estimatedReach;
-  return mock(() => reachOf(audience), 120);
+export async function estimateReach(user: User, audience: BroadcastAudience): Promise<{ app: number; email: number }> {
+  if (isLive("admin.broadcasts")) {
+    const r = await adminSend<{ estimatedReach: number; estimatedEmails?: number }>(user, "/broadcasts/estimate", { audience });
+    return { app: r.estimatedReach, email: r.estimatedEmails ?? 0 };
+  }
+  return mock(() => ({ app: reachOf(audience), email: 0 }), 120);
+}
+
+/** live: POST /admin/broadcasts/test-email. Only to the person asking. */
+export async function sendTestEmail(user: User, input: { title: string; body: string; href?: string }): Promise<void> {
+  if (isLive("admin.broadcasts")) await adminSend(user, "/broadcasts/test-email", input);
 }
 
 /** live: POST /admin/broadcasts/:id/retry. Finishes a failed broadcast; nobody is notified twice. */
@@ -134,14 +144,14 @@ export async function retryBroadcast(user: User, id: string): Promise<void> {
  * once and delivers in batches afterwards; the list shows progress. Sending
  * the identical message again within five minutes is refused (409).
  */
-export async function sendBroadcast(user: User, input: { title: string; body: string; audience: BroadcastAudience }, role: AdminRole): Promise<void> {
+export async function sendBroadcast(user: User, input: { title: string; body: string; audience: BroadcastAudience; channels?: BroadcastChannel[]; href?: string }, role: AdminRole): Promise<void> {
   if (isLive("admin.broadcasts")) {
     await adminSend(user, "/broadcasts", input);
     return;
   }
   await mock(() => {
     if (role === "moderator") forbidden();
-    if (input.audience.type !== "all" && (input.audience.type === "hood" ? input.audience.hoodIds : input.audience.uids).length === 0) {
+    if (input.audience.type !== "all" && input.audience.type !== "unverified" && (input.audience.type === "hood" ? input.audience.hoodIds : input.audience.uids).length === 0) {
       throw new ApiError("Choose who should receive this.", 422, "client");
     }
     const actor = actorOf(user, role);

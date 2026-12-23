@@ -8,6 +8,7 @@ import { REASON_LABEL } from "@/components/admin/format";
 import { getInsights } from "@/lib/api/admin/platform";
 import { useAdminQuery } from "../use-admin-query";
 import { Bars } from "./bars";
+import { EngagementPanels } from "./engagement-panels";
 import { NeighbourSpread } from "./neighbour-spread";
 
 export function InsightsPage() {
@@ -15,7 +16,12 @@ export function InsightsPage() {
 
   return (
     <div className="space-y-6">
-      <AdminPageHeader title="Insights" description="How myHoodora is growing and how well we're keeping it safe over the last 30 days, and where our neighbours are right now." />
+      <AdminPageHeader title="Insights" description="Who opens myHoodora and comes back, how it's growing, how well we're keeping it safe, and where our neighbours are." />
+      <EngagementPanels />
+      <div>
+        <h2 className="text-lg font-bold">Growth and safety</h2>
+        <p className="text-sm text-muted-foreground">Neighbours only: staff, test accounts and demo Hoods are left out of sign-ups and the Hood list. Reports count everyone.</p>
+      </div>
       {insights.error && !insights.data ? (
         <AdminProblem error={insights.error} onRetry={insights.refetch} />
       ) : !insights.data ? (

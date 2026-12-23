@@ -37,3 +37,27 @@ describe("SeeMoreText", () => {
     expect(screen.getByText("See more")).toBeTruthy();
   });
 });
+
+jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(() => Promise.resolve({ type: "opened" })) }));
+
+describe("links in post text", () => {
+  it("makes links tappable and opens them in the in-app browser", async () => {
+    const WebBrowser = jest.requireMock("expo-web-browser") as { openBrowserAsync: jest.Mock };
+    await render(<SeeMoreText id="links-1" text="Menu at lagosfoods.ng/menu. Call ade@gmail.com" lines={5} />);
+    await layOut(["Menu at lagosfoods.ng/menu. Call ade@gmail.com"]);
+    const link = screen.getByRole("link", { name: "lagosfoods.ng/menu" });
+    await fireEvent.press(link);
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://lagosfoods.ng/menu");
+    // The email address stays text.
+    expect(screen.queryByRole("link", { name: /gmail/ })).toBeNull();
+  });
+
+  it("never shows half a link when the text is clamped", async () => {
+    const text = "Line one\nLine two\nSee https://example.com/a-very-long-path here\nmore";
+    await render(<SeeMoreText id="links-2" text={text} lines={2} />);
+    // The clamp lands in the middle of the link.
+    await layOut(["Line one\n", "Line two\nSee https://exam", "ple.com/a-very-long-path here\n", "more"]);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText("See more")).toBeTruthy();
+  });
+});

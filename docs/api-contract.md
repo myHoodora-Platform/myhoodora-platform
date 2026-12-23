@@ -72,7 +72,7 @@ Only 400/422 `message` strings (and a 429 without `Retry-After`) are shown verba
 | `settings` | ✅ live | `GET/PATCH /users/me/preferences`, `PATCH /users/me` (displayName, bio, photoURL), `GET/POST /users/me/blocks`, `DELETE /users/me/blocks/:uid`, `POST /users/me/deactivate` |
 | `support.threads` | ✅ live | `GET /support/threads`, `GET /support/threads/:id`, `POST /support/threads/:id/messages`, `GET /support/threads/unread-count`; staff `POST /admin/inbox` (§18) |
 | realtime | ✅ live | `GET /realtime/stream` (SSE, §19) |
-| push | ✅ live | `PUT /push/devices`, `DELETE /push/devices/:token` (mobile app, §30) |
+| push | ✅ live | `PUT /push/devices`, `DELETE /push/devices/:token` (mobile app, §30), `POST /push/opened` (§51) |
 | `users.hoodRequest` | ✅ live | `verify-location` adds `nearbyHoods`; `POST/DELETE /users/me/hood-request`; `Me.requestedHood`; `VerificationCase.requestedHood` (§16) |
 | `media` | ✅ live | `POST /media` (multipart), `DELETE /media/:id` (§20) |
 | `search` | ✅ live | `GET /search?q&type&limit`; `q` on `GET /posts/neighborhood/:id` and `GET /listings` (§21) |
@@ -145,6 +145,21 @@ Every `Post` also carries `saved`, `following`, `shareCount` and `editedAt` (nul
 - `PUT /posts/:id/follow` body `{ on: boolean }` → `{ following }`. `on: true` follows: you're told when someone comments (bundled per post while unread: "Ada and Bola commented on a post you follow"). `on: false` mutes: nothing more from this post, even as its author or when someone answers you. With no choice made, the author hears about comments and people hear about replies to them.
 - `POST /posts/:id/share` → `{ shareCount }`. Call it when someone shares; each neighbour counts once however often they share.
 - `PATCH /posts/:id` body `{ message }` → `Post`. Author only (403 otherwise); 1 to 8,192 characters. Only the text changes: kind, photos, event details stay. Sets `editedAt` (unchanged text isn't an edit). The earlier text is kept for moderators (the report's content shows `earlierVersions`), never sent to clients.
+
+### Link preview cards (2026-12-17) ✅
+The first link in a post gets a card, as on Facebook and WhatsApp: the page's picture, the site, the title and a line of description.
+
+- **`Post.linkPreview`**: `LinkPreview` (`@myhoodora/api-contract/links`) = `{ url, site, siteName?, title, description?, image? }`. `site` is the link's host without `www.` and is always shown, so people see where a link goes. `image` is https only. Absent when the text has no link, the page gave nothing to show, the post has photos or video, the author removed it, or the site is blocked.
+- **The composer**: `GET /links/preview?url=` (`content.create`, 30 a minute) → `{ preview: LinkPreview | null }`. Ask once typing settles (the apps wait 600 ms) and show the card with a ✕. A post sent with `linkPreview: false` on `POST /posts` gets no card. Polls and posts with photos show none.
+- **Never waits**: `POST /posts` uses the card when the page is already known, which is the usual case because the composer asked for it. Otherwise the post is created at once and the card is added a moment later, then a `post.updated` event is sent.
+- **The author changes their mind**: `PATCH /posts/:id { linkPreview: false }` removes the card (the link stays in the text; not shown as edited), `{ linkPreview: true }` brings it back. A removed card stays removed through edits of the text. Editing the link away removes the card; a new first link gets a new one.
+- **How it's fetched** (`apps/api/src/links`, a `LinkPageFetcher` port with `SafeHttpPageFetcher` as its adapter). The server fetches, never the reader's phone:
+  - https only, on the standard port; an http link is tried as https;
+  - every address the name resolves to must be public, checked at connect time, so this machine, private networks and the cloud metadata service are refused, including after a redirect or a DNS change;
+  - at most 4 redirects, 5 seconds and 2 MB, HTML only, no cookies;
+  - only the page's `<head>` is read: Open Graph, then Twitter tags, then `<title>` and the description.
+- **Cached** in `link_previews` for 7 days (an hour when the page gave nothing), keyed without `#…` and tracking parameters (`utm_*`, `fbclid`…), so a link posted by a hundred people is fetched once.
+- Some sites refuse servers (for example Jumia's Cloudflare): those links get no card, and the link in the text still works.
 
 ### `PUT /posts/:id/reaction` · `DELETE /posts/:id/reaction` ✅
 Body `{ type: "like" | "helpful" | "agree" | "haha" | "wow" | "sad" }`, returns the updated `Post`.
@@ -460,7 +475,7 @@ interface GroupPost { _id; groupId; authorUid; author: { uid; displayName; photo
 | --- | --- | --- |
 | POST | `/groups/:id/invite-link` | `{ url }` = `/g/:id?invite=<token>`. Signed and revocable. Any member for open groups; **admins only for private**. A valid token joins private groups without approval. |
 | POST | `/groups/:id/invites` | `{ uids: string[] }`. Sends an in-app and push invite to each neighbour. |
-| GET | `/users/search?q&neighborhoodId` | Neighbours the caller can invite (name search). Respects blocks and privacy. |
+| GET | `/users/search?q&skip&limit&messageable` | Verified neighbours in the caller's Hood, A to Z, or by name. `limit` up to 50; `skip` for the next page. `messageable=true` leaves out people whose privacy setting wouldn't let this neighbour write to them. Blocks apply. Group invites, and the list when starting a chat. |
 
 ### Admin tools
 | Method | Path | Notes |
@@ -508,7 +523,7 @@ PATCH deep-merges and returns the full object. Defaults are in `DEFAULT_PREFEREN
 ```ts
 interface Preferences {
   notifications: Record<
-    "urgent_alerts" | "alerts" | "comments" | "messages" | "events" | "for_sale" | "groups",
+    "urgent_alerts" | "alerts" | "comments" | "messages" | "events" | "for_sale" | "groups" | "streaks",
     { push: boolean; email: boolean }
   >;
   digest: "daily" | "weekly" | "off";
@@ -524,6 +539,16 @@ interface Preferences {
 - `messaging`: `POST /conversations` returns 403 when the recipient doesn't allow the caller. "contacts" means the recipient has messaged them before.
 - `profileVisibility`: `GET /users/:uid/public` omits `bio` and `neighbourSince` for callers outside the allowed scope.
 - The notification sender checks these preferences before sending push or email.
+
+**What each switch really does today** (settings show only these; the list is `NOTIFICATION_CATEGORIES` in `@myhoodora/api-contract/settings`):
+- Push goes to the phone app only; the web has no push. Urgent alerts' push is always on (shown as "Always on").
+- Push: urgent and other alerts, comments and reactions (your posts and posts you follow), messages and requests, events (RSVPs to yours, reminders for ones you're going to, and a new event in your Hood, at most one a day), For Sale & Free (something free in your Hood, at most one a day), groups, the 18:00 streak nudge.
+- Email (since 2026-12-17, §58): urgent alerts you haven't seen in the app (`urgent_alerts.email`), a message still unread after 30 minutes (`messages.email`), event reminders (`events.email`). The other email flags are kept in the object but nothing sends them, so settings don't show them. Comments and group activity reach email through the digest.
+- `digest`: daily (default), weekly (Mondays) or off (§58). Offered in settings only while an admin has the digest switched on (`emails.digest` in `GET /app-config`).
+- A new post doesn't notify the Hood, except alerts, and new events and free things for the neighbours who turned those pushes on.
+
+### Links in what people write
+Posts, comments, messages, listing and group descriptions: links are found on the web and in the app with the same rules (`@myhoodora/api-contract/links`): `https://…`, `www.…` and bare names with a common ending (`lagosfoods.ng`). Emails, abbreviations, file names, other schemes and links with a password are left as text. Only http(s) links are made. "See more" never cuts a link in half. Web links open in a new tab with `rel="noopener noreferrer nofollow ugc"`; the app opens them in the in-app browser.
 
 ### Blocking
 | Method | Path | Notes |
@@ -862,7 +887,7 @@ interface InboxThread {
 Changes the backend made while implementing this contract. The web is already updated for them.
 
 **Roles and account state (§13.0)**
-- `role`: `member < moderator < admin < owner`. Owners have every admin power plus `team.manage.admins`. `GET /admin/me` includes it in `can`.
+- `role`: `member < moderator < admin < owner`. Owners have every admin power plus `team.manage.admins` and `rewards.unlock` (§57). `GET /admin/me` includes it in `can`.
 - `verificationStatus` (`unverified | pending_review | verified | rejected`) is separate from `accountStatus` (`active | restricted | suspended`), plus `restrictedUntil`. The old `banned` value was migrated to `accountStatus: suspended` (migration 001).
 - **Suspended** accounts get `403 "This account is suspended."` on everything except `GET /users/me`, `POST /auth/session` and `POST /auth/logout-everywhere` (§24), so the app can explain what happened. **Restricted** (until `restrictedUntil`) and **unverified** neighbours can read but get 403 on posting and reacting. Unverified neighbours can still report.
 
@@ -1286,7 +1311,7 @@ Scale note: matching is a case-insensitive regex inside one Hood, which is fine 
 ### `POST /moderation/check { text }` → `{ flagged: boolean; reasons: ("insult" | "threat" | "shouting")[] }`
 
 - A nudge before posting or commenting, **not moderation**: nothing is stored or reported (the anonymous shown/edited/posted-anyway counts stay on `POST /telemetry/kindness`).
-- `insult`: name-calling, English plus common Pidgin, Yoruba and Igbo terms, on word boundaries (so "Odeyemi" and "foolproof" pass). `threat`: first-person threats ("I will deal with you"), not reports of crime. `shouting`: mostly capitals over 20+ letters.
+- `insult`: name-calling, English plus common Pidgin, Yoruba and Igbo terms, and the admins' nudge words (§36), on word boundaries (so "Odeyemi" and "foolproof" pass). `threat`: first-person threats ("I will deal with you"), not reports of crime. `shouting`: mostly capitals over 20+ letters.
 - The web app shows the reason in the reminder and lets people edit or post anyway. It fails open: if the check is slow (3 s) or down, posting goes ahead. Throttled to 60/min.
 
 ---
@@ -1642,6 +1667,10 @@ Objectionable text is refused wherever people write something others see (App St
 - **Where** (`@AllowedText()` in `apps/api/src/moderation/allowed-text.decorator.ts`): posts (`message`, `content`, poll option text, event location, thanked name, alert place label), post edits, comments, chat messages and edits, group chat titles, listings (title, description), groups (name, description), business applications (description), profile `displayName` and `bio` (also in onboarding). Not on text only staff read: reports, appeals, Hood requests, support.
 - **What** (`apps/api/src/moderation/content-filter.ts`): a short built-in list (sexual content and solicitation, slurs, the worst swear words) plus first-person threats to kill ("I will kill you", "we go kill am"), plus admins' words. Whole words only, so innocent words that contain a term pass ("Scunthorpe", "Essex", "Nigeria"). Text and terms are folded the same way first: lower case, no accents, look-alikes inside words (`p0rn`, `sh!t`), letters repeated three or more times (`fuuuck`), and spelled-out letters (`f.u.c.k`). Doubled letters are kept, so a slur can't fold into "Niger". `word*` also matches longer words starting with it.
 - **Admins** (`settings.manage`): `GET /admin/settings` includes `blockedTerms` (the admins' words; built-ins aren't listed). `PATCH /admin/settings` takes it, up to 500 terms of at most 60 characters, stored trimmed, lower case and without duplicates. They apply at once on the instance that saved them and within a minute on the others. Audited as `settings_update`.
+- **Emoji** (2026-12-15): a term with no letters or digits and at least one emoji is matched as written anywhere in the text, whatever the skin tone. Plain punctuation is never a term.
+- **Nudge words** (2026-12-15): `nudgeTerms`, with the same limits and folding, feed the Kindness Reminder (§22) instead: the writer is asked to think again and can still post. Two tiers, as Nextdoor (Kindness Reminder), Facebook (keyword blocking) and Instagram (Hidden Words) run them.
+- **Blocked sites** (2026-12-17): `blockedSites` on `GET`/`PATCH /admin/settings`, up to 500. Any form is accepted (`https://www.Scam.ng/win`, `*.scam.ng`) and kept as the bare site (`scam.ng`), which also covers everything under it (`win.scam.ng`, never `notscam.ng`); entries that aren't site names are dropped. Wherever `@AllowedText()` applies, text that links there is refused with 400 "Links to {site} aren't allowed on myHoodora. Please remove the link." Such links never get a preview card, cards already on posts disappear as soon as the site is blocked, and a link that redirects to a blocked site gets none.
+- **Try a sentence** (2026-12-15): `POST /admin/settings/words/check { text, blockedTerms?, nudgeTerms? }` → `{ verdict: "blocked" | "nudge" | "fine", source: "built_in" | "admin" | "threat" | null, term, nudge: { reasons, term } | null }`, with the saved lists or the unsaved ones sent. Names only the admins' own words, never a built-in one. Nothing is stored.
 
 ## 37. Hood Team: official posts, content bank, activation, daily prompts (2026-11-17)
 
@@ -1664,7 +1693,7 @@ So nobody arrives to an empty Hood (plan: [product/hood-activation-plan.md](./pr
 
 Nextdoor's model ([product/hood-activation-plan.md](./product/hood-activation-plan.md) §8). Rules in one place: `apps/api/src/posts/domain/visibility.ts` (`postAccess`), tested over the whole table.
 
-- **Audience** (`visibility` on `POST /posts`): `neighbourhood` (default; "My neighbourhood"), `nearby` (also verified neighbours of Hoods within 5 km), `anyone`. Alerts are always `neighbourhood`. `PATCH /posts/:id { visibility }` (author) may only **narrow** it (400 otherwise); `message` is now optional on that route.
+- **Audience** (`visibility` on `POST /posts`): `neighbourhood` (default; "My neighbourhood"), `nearby` (also verified neighbours of Hoods within 5 km), `anyone`. Alerts are always `neighbourhood`. Since 2026-12-16 the web and app composers start on `nearby` ("Nearby too"; events on `anyone`); a request without `visibility` still gets `neighbourhood`. `PATCH /posts/:id { visibility }` (author) may only **narrow** it (400 otherwise); `message` is now optional on that route.
 - **Reading** (`GET /posts/:id`): own and followed Hoods, staff, and anyone in the audience get the post. Outside the audience it comes back with `access: "teaser"`: same shape, but `message`/`content` empty, no media, poll, place, names (`author.displayName` = "A neighbour in {Hood}", `authorUid` empty). An Anyone post read by someone not yet in a Hood has `access: "read_only"`.
 - **Taking part** (react, comment, like/delete own comment): the post's Hood, a Hood the person follows (§31; decided 2026-11-17: followers react and reply, they no longer only read), or a verified neighbour in its audience; 404 otherwise. New posts, poll votes and event RSVPs stay with the person's own Hood. Comment threads follow reading.
 - **`GET /public/posts/:id`** (no sign-in; 60/min; `Cache-Control: public, max-age=60`): `PublicPostPreview` (`packages/api-contract/src/types.ts`). `mode: "full"` for Anyone posts: text, media, poll results, event, price, first 2 replies, **initials only**. `mode: "teaser"`: Hood, category, counts, time, `author.name: "A neighbour"`. Hood Team posts show the team's name. 404 unknown, 410 deleted/removed/author gone/Hood archived.
@@ -1686,7 +1715,7 @@ Plan: docs/product/hood-activation-plan.md WP-E. Types: `@myhoodora/api-contract
 - `POST /invites/claim { code? | uid?, via }` → 201 `{ invitedBy: { name } }` (first name). `via`: `link | post | badge | group | qr | code | asked`. `uid` (from "Who invited you?") must be a verified neighbour in the claimant's Hood. Rules: the first answer stays (same again: 201; different: 409); own code 400; Hood Team 400; two people can't invite each other (400); unknown code 404; only for accounts made since 17 Nov 2026 and within 30 days of joining (400). Throttled 10/min.
 - `POST /invites/me/dismiss` → 204: close "Who invited you?" without answering. `askWhoInvited` is true for people who joined since 17 Nov, haven't answered and haven't closed it.
 - `GET /public/invites/:code` (no sign-in, cached 5 min) → `{ code, inviter: { firstName }, hood: { name, city } | null, badge }`; 404 unknown/closed. `badge` is the one their avatar already shows (null while badges are switched off). Never the full name or anything else.
-- Staff: `GET /admin/invites?from&hoodId&limit` (`admin.access`) → `{ totals, people[] { uid, displayName, code, hood, joined, verified }, hoods[] }`, sorted by verified; `&format=csv` downloads it (formula-safe). `PUT /admin/invites/:uid { code | null, reason }` (`engagement.manage`, admins and owner) reassigns or voids the credit; audited (`invite_reassign`, `invite_void`).
+- Staff: `GET /admin/invites?from&to&hoodId&limit` (`admin.access`) → `{ totals, people[] { uid, displayName, code, hood, joined, verified }, hoods[] }`, sorted by verified; `&format=csv` downloads it (formula-safe). `PUT /admin/invites/:uid { code | null, reason }` (`engagement.manage`, admins and owner) reassigns or voids the credit; audited (`invite_reassign`, `invite_void`).
 - **Priority verification:** `GET /admin/verification` lists newcomers invited by a then-verified neighbour first, with `invitedBy { uid, displayName, verified, hoodName }`. Their address is still checked.
 - Clients keep the code someone arrived with (first wins for 30 days; one typed at sign-up replaces it) and claim it once they're signed in and past the age check.
 
@@ -1790,3 +1819,187 @@ For **Admin → Insights → Where our neighbours are**. A snapshot, not a perio
 - **`people`** is everyone signed up and not closed (system accounts left out), split by verification: `verified`, `pendingReview` (asked for review or to join a Hood), `failed` (unverified, with at least one attempt), `neverTried` (unverified, no attempt) and `rejected`. They add up to `total`.
 - **`joinRequests`**: `pending_review` people with a `requestedHood`, grouped by it, most first.
 - `buckets` sorts open Hoods by neighbour count: None, 1, 2 to 4, 5 to 9, 10 to 24, 25 or more. `top5Share`: the 5 biggest Hoods' share of the neighbours in open Hoods (0 to 1); `medianPerHood` over open Hoods, empty ones included. `byState` and `byCity`: most neighbours first.
+
+## 51. Activity and push figures (2026-12-14)
+
+For **Admin → Insights → Engagement**: are neighbours coming back, and is it them posting or us?
+
+- **Activity.** Every signed-in request that shows someone is there writes one `daily_activity` row per person per Lagos day: the day, the platform (`web`, `android`, `ios`, read from the User-Agent, so installed builds count), their Hood and whether they were verified. Never what they looked at. Background calls (unread counts, the live stream, staff pages) don't count. Kept 400 days, deleted with the account. `users.lastSeenAt` is set at the same time. **Counting starts at deployment:** earlier days are `null`, not 0.
+- **Pushes.** Each push writes a `push_sends` row with counts only (phones tried, taken by Expo, handed to Apple or Google, opened), never who or what it said. Kept 180 days. The push's data gains `pushId`; `POST /push/opened { id }` → `204` counts a tap once per person, and an unknown id is ignored. "Handed over" comes from Expo's receipts about 15 minutes later and doesn't prove the phone showed it.
+- `GET /admin/insights/engagement?days=30&everyone` (`admin.access`; 7 to 90 days) → `EngagementInsights`: `active`, `daily[]`, `team` (the Hood Team's posts and how many were answered), `retention[]` (8 joining weeks, each followed for 4), `verifiedBy`, `push` with `byType`, and `email`. Staff, test accounts and demo Hoods are left out unless `everyone=true`; `leftOut` says how many. The Hood Team is never counted as a neighbour.
+- `PUT /admin/insights/test-accounts/:uid { on }` (`settings.manage`, audited) leaves an account out of these figures.
+
+## 52. Broadcast links, and news by email (2026-12-14)
+
+**Broadcasts** (`POST /admin/broadcasts`, `/estimate`) gain, all optional:
+
+- `href`: where tapping it goes. One of `/notifications` (default), `/news-feed`, `/festive`, `/invite`, `/events`, `/groups`, `/for-sale`, `/alerts`. Anything else is `400`. App builds that don't know the place open the notifications list.
+- `channels`: `["app"]` (default), `["email"]` or both. `/estimate` also returns `estimatedEmails`.
+- `audience.type: "unverified"`: people who haven't verified an address yet.
+- `POST /admin/broadcasts/test-email { title, body, href? }` (`broadcasts.send`) → `204`: a copy to the sender only.
+
+**News by email** goes only to people who said yes, whose address is confirmed.
+
+- `GET /news-emails/me` → `{ on, answered, canTurnOn }`. `PUT /news-emails/me { on, via? }`: `409` if turning it on before the email address is confirmed.
+- Every news email has an unsubscribe link in its footer, plus `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 8058, the mail app's own button). Links don't expire and work signed out.
+- `GET /news-emails/link?t=` (public) → `{ on, email }`, masked. It **changes nothing**, because mail scanners open links. `POST /news-emails/link { token, on?, via? }` (public) unsubscribes at once; `on: true` undoes it from the same page.
+- A spam complaint or a dead address turns it off too. The last 20 answers are kept with time and route, as the consent record.
+- `NEWS_EMAILS_PER_DAY` (default 60) caps the sending; the rest wait for the next morning. People who unsubscribe while waiting are skipped.
+
+## 53. The festive campaign and lasting badges (2026-12-14)
+
+"12 Days of Hoodmas", then "New Year, New Hood Goals". One campaign, `hoodmas-2026`, **off until switched on** in Admin → Festive hub. Dates are Lagos time and editable there.
+
+- `GET /campaigns/current` → `{ campaign: CampaignView | null }`: chapter, six challenges with progress, badges, and Hood of the week. `null` when it's off, before it starts and after it ends. Progress is counted from what people already do (posts, replies, reactions, votes, RSVPs, invites), so installed app versions count too. Posts count by the tags `#Hoodmas` and `#HoodGoals`.
+- `GET /app-config` gains `campaign` (`CampaignBanner | null`) for the feed card. Up to a minute behind a change.
+- `GET /admin/campaign`, `PATCH /admin/campaign` (`engagement.manage`, audited): switch, dates, words, and how it's going.
+- **Badges** (`user_achievements`) are for good and don't depend on the campaign being on. `GET /users/:uid/public` and `GET /users/me` gain `achievements[]`, newest first (absent when there are none). They are also given hourly, so nobody has to open the campaign screen. `GET /admin/achievements?key` and `PUT /admin/achievements/:uid { key, on, reason }` (`engagement.manage`, audited) list, give or take one away.
+- **Prize** (`prize`, at most 120 characters, and `prizeRules`, at most 3,000): both or neither, 400 otherwise. Once both are saved, the banner and view carry `prize: { what, rules }`, and the "Stand a chance to win" artwork appears on the feed card, the festive page and shared links. Until then `prize` is `null` and nothing mentions winning. myHoodora doesn't pick winners. There are no points to spend and no prize wheel.
+
+**Order:** the API deploys before the web and the app: the chat list sends `skip`, `limit` and `messageable` to `/users/search`, which an older API refuses.
+
+## 54. Greetings: a festive pop-up and its push (2026-12-14)
+
+A picture with a line or two and one button, shown once to each person between two times staff choose. Eight are written (Hoodmas begins, the win, a nudge, Christmas Eve, Christmas Day, Boxing Day, New Year's Eve, New Year's Day) and **off until switched on** in Admin → Festive hub. Existing databases get the two Eves on the API's next start.
+
+- `GET /greetings/current` → `{ greeting: Greeting | null }`: the one to show now, `null` once this person has seen it on any device. `image` is an absolute address on the website, 1080 by 1350.
+- `POST /greetings/:key/seen { tapped? }`: they saw it, or pressed its button.
+- `GET`, `POST`, `PATCH /:key`, `DELETE /:key` on `/admin/greetings` (`engagement.manage`, audited). Only ones staff added can be deleted.
+- **Push**: one per greeting, as it begins, to verified neighbours with notifications on. It is skipped if the greeting is switched on more than 3 hours late. It carries a picture, which Android shows and iPhones don't.
+- A greeting with the `win` picture can't be switched on, shown or pushed until the campaign has a prize.
+
+**Order:** the API, then the web (it holds the pictures), then the app. Older app versions get the push but not the pop-up.
+
+### Announcements: the same thing, for any message (2026-12-16)
+
+Greetings are now **Announcements** (Admin → Announcements, `engagement.manage`): festive greetings, news from us, and sponsored ones from local businesses, all on the same routes and in the same collection.
+
+- **Asking:** `GET /greetings/current?v=2&platform=web|app` (`announcementQuery(platform)` in the contract). Without `v`, an older client gets only our own ones that have a picture, and only once.
+- **What v2 adds to `Greeting`:** `image` can be `null` (words only: the clients draw a band in its colours), `wideImage` (2:1, for sheets, strips and short screens), `kind` (`official` or `sponsored`), `sponsor { name, logo }`, `accent` (`festive`, `brand`, `gold`, `calm`) and `showing` (1 for the first time this person sees it). The clients remember "seen" per showing.
+- **Staff choose:** who (everyone, chosen Hoods, or people not in a Hood yet), where (app, website or both), dates, how many times each person sees it (1 to 5) and how many days apart, the layout (pop-up, sheet or strip), the picture (ours, none, or uploads: wide 2:1 and tall 4:5) and the colours.
+- **Limits the API keeps, whatever staff switch on** (`ANNOUNCEMENT_CAPS`): at most 1 pop-up or sheet a day and 3 a week per person (strips don't count), none in someone's first 24 hours, and at most 1 sponsored one a week. Our own come before sponsored ones. The clients also wait for a calm screen: never during the tour, over a feedback question, or while someone is writing. Seeing it again within 10 minutes (on another device) counts as the same showing.
+- **Push:** at most one announcement push a day across all of them, never between 21:00 and 08:00 Lagos time, never for sponsored ones or ones for the website only, and only to the audience chosen.
+- **Sponsored:** needs the sponsor's name; is always labelled "Sponsored · name" with their logo or a shop icon, never our mark; is never pushed.
+- **Who it's from:** our own show "From myHoodora" with a megaphone in the announcement's colours.
+
+## 55. Our own Hoods first in the address lookup (2026-12-15)
+
+An area typed in onboarding (or an alert's place) that is the name of one of our open Hoods, in the city typed, is never "not found": the geocoder may not know it ("Masifa", Ogbomoso), or may know another place of that name.
+
+- `GET /internal/hood-by-name?name&city` → `{ hood: { name, lat, lng, radiusMeters } | null }`. Called only by the web server, with `x-lookup-key` (`LOOKUP_OUTCOMES_KEY`, as §49): wrong or missing key `401`, no key on the API `503`. Name and city are matched whole, ignoring case and spacing (up to 100 characters each); paused, archived and store-review demo Hoods are left out. A Hood's centre isn't public, so neither is this. Not in Swagger.
+- `/api/geocode` asks it first. With a Hood: the geocoder's street if it lies within the Hood (its radius plus 500 m), else the Hood's middle as `{ precision: "area", basis: "area" }`, so they place their home on the map; also when the geocoder fails. Logged and counted as `street` or `area`. No key on the web server, no Hood, or the API unreachable: as before.
+- **Order:** the API, then the web.
+
+## 56. How a greeting or the campaign shows: pop-up, strip or sheet (2026-12-15)
+
+Staff choose, per greeting and for the campaign, in Admin → Festive hub → Banners and greetings. The hub's sections are now in tabs (Overview, Banners and greetings, Challenges, Badges, Seasons and content), kept in the address as `?tab=`. The API is unchanged for anything else.
+
+- `layout`: `"popup"` (the default), `"strip"` or `"sheet"`, on `Greeting` (`GET /greetings/current`), on the admin greeting and its `POST`/`PATCH`, on `CampaignBanner` (`GET /app-config` → `campaign`), and on `GET`/`PATCH /admin/campaign`. Any other value is a `400`. Existing greetings and the campaign read as `"popup"`, so nothing looks different until staff change it.
+- **Missing or unknown counts as `"popup"`** in the web and the app (`layoutOf` in `@myhoodora/api-contract/greetings`). Older app versions ignore the field and show the pop-up and the feed card as before.
+- A greeting's `"popup"` is the pop-up of §54. `"strip"` is a strip at the top of the feed with a close button; it waits until the person is on the feed. `"sheet"` is a sheet from the bottom. All three keep §54's rules: once per person (`seen` is sent when it shows), and never shown if its picture doesn't load.
+- The campaign's `"popup"` is the feed card it has always been. `"strip"` is the same strip, and `"sheet"` opens once per chapter after any greeting has closed. Closing either is remembered on that device, per chapter, as the card's close is.
+- Both strip and sheet stay still with reduced motion on.
+
+**Order:** the API, then the web, then the app (an over-the-air update; no new permission, native code or link).
+
+## 57. The festive surprise: one draw a day, prizes locked (2026-12-15)
+
+A daily surprise on the festive page, for verified neighbours who took a step on a challenge that day. The server decides every result. The web and the app only show it, as a spin wheel, a scratch card or one of three gift boxes. Neighbours don't choose the format: the server picks one of the switched-on formats at random for each person and day, the same all day. The format never changes the odds. **Prizes are locked**: until staff unlock them as described below, every outcome is a no-prize one (badge boost, streak shield, bonus challenge, Hood Team shout-out, daily reminder), and nothing a neighbour sees mentions prizes or winning. The no-prize outcomes are recorded on the play. Their effects (for example a streak shield) are not applied yet.
+
+**Neighbours** (`@myhoodora/api-contract/rewards`):
+- `GET /campaigns/rewards` → `RewardsView`: `available`, else a `reason` (`closed`, `not_eligible`, `no_challenge_today`, `played_today`), the switched-on `formats`, today's `format` (picked by the server at random for each person and Lagos day, the same all day; a play sent with any other is `409`), the `outcomes` to draw on a wheel, `today`'s play, `history` (earlier days, newest first), and `terms`. While prizes are locked, `outcomes` and `history` hold no prize and `terms` is `null`.
+- `POST /campaigns/play { format, clientId, device? }` → `200 { play }`. `format` must be today's from the view (`409` otherwise). `clientId` is 8 to 64 of `A-Z a-z 0-9 _ -`, one per press of the button. A retry with the same `clientId` returns the same play; a different one on the same day is `409`, whatever the device. Refused: outside the campaign's dates or after its challenges end `403`; staff, the Hood Team account, unverified or suspended accounts `403`; no challenge step today `403`; a switched-off format `400`; any field not listed `400`. 20 a minute.
+- A **challenge step today** (Lagos day) is any of: a post tagged #Hoodmas or #HoodGoals, a comment or reaction on someone else's post, a poll vote, an RSVP, or a neighbour they invited verifying.
+- `POST /campaigns/rewards/claims/:id { fullName, phone?, consent: true }`: the claim form for a prize, while prizes are open and before the claim's `expiresAt`. A phone number is asked for only for airtime or data, and is stored as `+234…`. For the myHoodora AI trial (`toAccountEmail: true` on the claim) no number is asked for: the account's email is copied into the form, for staff to set the trial up, and is deleted with the rest of it (`400` if the account has no email). The consent text, with the retention period, is saved with the form. A form sent twice is `409`.
+- `GET /campaigns/rewards/odds` (public) → `RewardOdds` from the live weights, or `404` while prizes are locked. Shown on the web at `/shared/festive/odds` and in the app.
+
+**How a result is picked**: by weight, with a cryptographic random number, in one database transaction with the play. In that same transaction a prize's stock, its daily cap and the daily budget are checked and spent. A prize that is out of stock, at its daily cap, over the budget, over the account's lifetime cap, or kept for more active neighbours than this one (`minActiveDays`) gives its weight to the fallback no-prize outcome (set in the admin). One play per person per Lagos day per campaign, held by a unique key.
+
+**Kept for very active neighbours.** A prize can have `minActiveDays` (1 to 30): it can land only for someone active on at least that many of the last 30 Lagos days, counting posts, comments, poll votes and RSVPs (not reactions), as the streak does. The **myHoodora AI trial** (`prize_ai_trial`, prize type `ai_trial`) is seeded this way with 20, switched off, weight 0, stock 0 and no naira value, for staff to set: it is one of the biggest prizes, so give it a small weight and a small stock. The published odds show the gate on that row (`minActiveDays`) and explain it in `note`. The trial itself is set up by staff (there is no trial switch in the app).
+
+**The lock.** A prize can be returned only when **all** of these are true. The API checks them on every play, whatever the client sends:
+1. the owner has unlocked prizes (`rewards.unlock`, owner only), with a clearance reference, an expiry date and a note; no second approval is needed;
+2. the expiry hasn't passed;
+3. the campaign is live.
+
+**Lock prizes now** works at any time, for any admin, and needs a reason. Every step is in the audit log (`rewards_unlock_request`, `rewards_lock`, `rewards_settings`, `rewards_outcome`, `rewards_play_review`, `rewards_claim_<status>`).
+
+**Fraud.** These plays are flagged:
+- another account has already played from the same device (salted hash, as for invites);
+- the account carries an invite flag (§40: same device as inviter, shared device, shared network);
+- four or more accounts played from one network on one day.
+
+A flagged play never gets a prize. It goes to the admin's review queue, where staff clear it or confirm it, with a reason.
+
+**Claims.** A prize creates a pending claim, with 14 days to send the form by default. Staff decide in Admin → Festive hub → Winners:
+- `pending → approved | rejected | expired`; `approved → fulfilled | rejected`;
+- approving needs the form;
+- every decision needs a reason and is audited.
+
+Nothing is paid by code: staff mark a claim fulfilled once they have sent it. Claim details are deleted on `detailsDeleteAt`, set when the prize is won: the claim's expiry plus 30 days by default, brought forward when the claim closes. A sweep runs every 15 minutes. Staff can message a winner through the support inbox (`POST /admin/inbox`).
+
+**Admin** (`engagement.manage` unless noted):
+- `GET /admin/rewards`: settings, unlock state, every outcome with today's count, today's figures, and the odds.
+- `PATCH /admin/rewards/settings`: which formats are on (at least one); the fallback; lifetime cap and daily budget in naira; claim and retention days; the rules, "no purchase necessary" statement, sponsor disclaimer (Apple and Google are not sponsors) and permit reference. These words are shown to neighbours only once prizes are unlocked, behind a "Terms & odds" toggle on the surprise card and in the reveal (collapsed until tapped).
+- `PUT /admin/rewards/outcomes/:key`: label, description, weight, stock and daily cap (`null` means unlimited), enabled, and for prizes the value in naira and `minActiveDays` (`null`: anyone; `400` on a no-prize outcome). Eight prize outcomes are seeded switched off with weight 0.
+- `POST /admin/rewards/unlock` (**owner**; prizes open at once), `POST /admin/rewards/lock`.
+- `GET /admin/rewards/plays?review=` and `POST /admin/rewards/plays/:id/review { decision: "cleared" | "confirmed", reason }`.
+- `GET /admin/rewards/claims?status&prizeType&q&page` and `format=csv`. `details` carries `email` for an AI trial. The CSV is formula-safe, and each export is audited as `rewards_claims_export`.
+- `POST /admin/rewards/claims/:id/decide { status, reason }`.
+
+**Funnel** (§43): `reward_view` (the reveal was opened, sent by the client), `reward_play` and `reward_claim` (counted by the API).
+
+**Order:** the API, then the web, then the app (an over-the-air update: no new permission, native code, dependency or link). Older app versions don't show the surprise.
+
+## 58. Emails and nudges about activity (2026-12-17)
+All in `apps/api/src/nudges/`. Chat, posts and listings only record a job (`nudges/nudge-jobs.ts`); the nudges module runs it. Every email here goes only to a confirmed address on an open account (not suspended, not deactivated, not the Hood Team), and each has a key that makes a second send a no-op (`communications.idempotencyKey`).
+
+- **Message email** (`messages.email`, default on). A message that notifies someone records `message.email` for 30 minutes later, one job per conversation per half hour of messages. Then each member is emailed only if all hold: still unread, not read since the message, not muted, not a message request, and they haven't used myHoodora since it arrived (`users.lastSeenAt`, written at most every 10 minutes). At most one per conversation per person per Lagos day (`message-email:<conversation>:<uid>:<day>`). The email says who wrote and how many messages, never what: private words stay in the app.
+- **Urgent alert email** (`urgent_alerts.email`, default on). After an urgent alert's pushes (`alert.fanout`), `alert.email` emails the Hood's verified neighbours (home or secondary Hood) who haven't opened myHoodora since it went up, except its author and people who blocked them. Paced like broadcasts (about two a second). It stops if the alert is ended, made ordinary or removed meanwhile, and isn't sent for one more than 6 hours old. Ordinary alerts are never emailed. Key: `urgent-alert:<post>:<uid>`.
+- **New event / something free nearby** (push only: `events.push`, `for_sale.push`, both off unless chosen). A new event post (not the Hood Team's) or a free listing (`priceNaira: null`) records `hood.nudge`, run at once in daytime or at 07:00 WAT if posted between 21:00 and 07:00. The Hood's verified neighbours who turned that push on get one in-app notification and push ("New event in your Hood" / "Something free in your Hood"), at most one of each a day (`users.nudgedDay.events|free`, claimed before the push). Not for the author or people who blocked them, and not if the event is past or removed or the item is no longer free and available.
+- **Neighbourhood digest** (`preferences.digest`: `daily`, the default; `weekly`; `off`). Sent from 07:00 to 11:00 WAT, weekly ones on Mondays, at most one a day per person (`users.digestSentDay`, claimed first). It holds:
+  - the Hood's top 5 posts from the last day or week: alerts first, then by comments and reactions, without their own posts or ones from people they blocked or who blocked them;
+  - up to 3 events in the next 7 days;
+  - up to 3 new free things;
+  - up to 3 unread comment and group notifications from the period ("For you").
+  An empty digest isn't sent. Each carries a one-click unsubscribe (`List-Unsubscribe` with `&list=digest`). **Off until an admin switches it on**: Admin → Settings → Platform → Neighbourhood digest emails (`digestOn` on `GET/PATCH /admin/settings`, default `false`). `GET /app-config` gains `emails: { digest }`: while it's false (or missing, from an older API), the web and the app show the digest as coming soon instead of the Daily/Weekly/Off choice.
+- **Unsubscribe links** (§52) now say which emails they stop: `GET/POST /news-emails/link` take `list: "news" | "digest"` (default `news`). The answer is `{ list, on, email, frequency? }`; `frequency` is the digest's while it is on. `POST` with `list: "digest"` sets `preferences.digest` to `off`, or back to `frequency` (default `daily`) on Undo. The web page `/unsubscribe?t=…&list=digest` and the mail apps' one-click `POST /api/unsubscribe?t=…&list=digest` use them.
+- Settings (`NOTIFICATION_CATEGORIES`) now list email for urgent alerts, messages and events, a For Sale & Free push row, and the digest choice with `DIGEST_DESCRIPTION`.
+
+
+## 59. Our own analytics: Admin → Analytics (2026-12-18)
+First-party product analytics, kept in our own database (`analytics_events`), never sent to anyone else. Code: `apps/api/src/analytics/`; contract types and the client queue in `packages/api-contract/src/analytics.ts`.
+
+**Who the figures are about.** `AudienceService` is the one definition every admin figure uses: it leaves out the Hood Team, staff (moderator, admin, owner), accounts marked as test accounts (Admin → Insights), and everyone in a demo Hood (`neighborhoods.reviewDemo`, for store review). `?everyone=true` counts them too. Each answer carries `audience: { everyone, left: { staff, test, demo } }`. It is cached 60 seconds and dropped at once when a test account is marked. It now applies to:
+- Admin → Analytics (all of it);
+- Insights: activity (§51, already), the neighbour spread (§50; demo Hoods were already left out, now staff and test accounts too), and "Growth and safety" (sign-ups, the verification funnel, the busiest Hoods);
+- the activation and challenge dashboards (§46): neighbour counts, posts per Hood (the Hood Team's own posts still count toward the checklist), weekly sign-ups and Builders; demo Hoods drop off the activation list;
+- the admin overview's pulse (new neighbours, posts, active Hoods).
+
+These count everyone, on purpose: the attention list (reports, verifications, appeals and other work to do), rewards (winners and flagged plays), invites (flags are per person), and the address lookup outcomes and sharing funnel, which hold anonymous counts with no account to filter.
+
+**What is recorded.**
+- **Actions**, by the API when a request succeeds, for everyone, each tagged `consent: yes | no | unset` from the `X-Analytics: yes | no` header (`ANALYTICS_HEADER`) that the web and the app add once the person has answered (`lib/analytics/consent-flag.ts`, `core/analytics/consent-flag.ts`); `unset` means never asked, or an app from before this. `analytics.interceptor.ts`, the route table in `domain/events.ts`: posted, commented, reacted, voted, answered an event, shared, saved, started a chat or group chat, sent a message, listed an item, created or joined a group, posted in a group, reported, searched, joined with an invite, played the festive surprise, opened a push. Refused or failed requests never count. Only a post's category is kept, never text.
+- **Screens and sessions**, from the web and the app, **only after the person's yes** to "Help improve myHoodora": `POST /analytics/events` (signed in, 60 a minute, up to 50 events, 204). Each event is `{ name: "screen_view" | "app_open", screen?, at?, sessionId, appVersion? }`. Screens are route patterns (`/p/[id]`); the API takes ids and tokens out again. A session is a run of screens with gaps under 30 minutes. `at` is trusted only within the last day. The shared `AnalyticsQueue` sends in batches (20 events or 10 seconds, and when the tab is hidden or the app goes to the background), drops a batch that fails, and forgets everything on a no or sign-out. The web never counts `/admin` pages.
+- **Pauses** (`session_pause`): sent when the tab is hidden or closed, or the app goes to the background. It ends the last screen's time. Coming back counts the screen again, in the same session unless 30 minutes have passed.
+- **Derived**, from records we already keep, so they go back before this: `signed_up` (`users.createdAt`), `verified` (`users.verifiedAt`), `active` (`daily_activity`, §51).
+
+Each row: `uid, name, at, day (Lagos), platform (web | android | ios from the user agent), hoodId?, category?, screen?, sessionId?, appVersion?`. Writes are buffered (every 2 seconds or 200 rows) and never slow or fail a request. Rows expire after 395 days (TTL, `ANALYTICS_RETENTION_DAYS`) and are deleted with the account (`AccountLifecycle`, `analyticsEvents`).
+
+**Admin endpoints** (`/admin/analytics`, `admin.access`; each takes `?everyone=true`):
+- `GET overview?days`: people active per day and platform, opened today / in 7 / in 30 days, sign-ups and verifications in the period, top events (times and people), app versions in use (each person on the last version seen), and `since` (the first recorded action).
+- `GET trend?event&days&breakdown=none|platform|hood|appVersion|category`: per day, times and people, and the split.
+- `GET funnel?steps=a,b,c&days&within`: 2 to 6 steps in order. Each person starts at their first step in the period and must do each next one, in order, within `within` days (default 7) of starting.
+- `GET retention?event&weeks`: of the people who signed up each week, how many did `event` (default `active`) in each week after; `null` for weeks not over yet.
+- `GET screens?days`: the top 50 screens (views, people, per platform), and sessions with the median screens per session.
+- **Time on screen** (`domain/flows.ts`): a screen view lasts until the next event of its session (another screen or a pause; a session start never ends it), up to 30 minutes. Anything longer was a screen left on, and isn't counted. The last screen of a session with no pause has no time, but still counts as where the visit ended. Same-time events go in order: start, screen, pause.
+- `GET screens` also gives, per screen, `medianMs`, `totalMs`, `timed`, `entries` (sessions that started there) and `leaves` (visits that ended there). `sessions` adds `medianEngagedMs` (time on screens in the middle session) and `singleScreenShare`, and `byPlatform` gives the same per platform.
+- `GET flows?days&screen`: the 25 most common steps from one screen to another, and for `screen` (default: the most viewed) its views, time, start and end shares, the 10 screens people came from and the 10 they went to next. `"(left)"` means they left. It reads up to 50,000 sessions.
+- `GET findings?days`: plain-words findings worked out by fixed rules (`domain/findings.ts`), never guessed. Each needs at least 30 views or sessions (10 people for the funnel and coming back). The rules: the screen where the most visits end (35% or more); a busy screen left within seconds (middle visit under 4 seconds, 20% or more of visits ending there); the screen holding the most attention; the most common step; one-screen sessions at 30% or more; a platform whose middle session is under 60% of another's; the biggest drop in signed up → verified → posted within 7 days; and last week's sign-ups coming back the week after, against the week before. Each finding is `{ id, tone: good | watch | info, title, detail, tab, screen? }` and links to the tab to look closer.
+- `GET people/:uid?reason&days`: **owner and admins only** (`analytics.person`). One person's activity, newest first (up to 500), with their Hood, role, test flag, joined and last seen. `reason` (5 to 200 characters) is required, and every look is written to the audit log (`analytics_timeline_view`, with the reason).
+
+**Web admin.** Admin → Analytics (`/admin/analytics`), under Insights in the navigation: Overview (with "What the numbers say", the findings), Trends, Funnels (ready-made ones and "Build your own"), Retention, Screens (time on each and where visits end; tap a screen for its flows), Flows, and "One person" (shown only with `analytics.person`; it shows the time on each screen, grouped by day, 60 rows at a time). The period (7, 30 or 90 days) and "Include our accounts" apply to every tab.
+
+**Answers.** `POST /analytics/consent { choice: granted | denied, policy, via: card | settings | sync, at? }` logs each answer (`analytics_consents`), skipping a repeat of the last answer from that platform under the same policy. The web and the app send it when the person answers, and once per account for an answer made before signing in (`sync`). `GET /admin/analytics/consent` counts people by their latest answer, per platform and per day; `GET /admin/analytics/consent/people?choice=denied&page` lists who (owner and admins, `analytics.person`). Shown on Admin → Analytics → Overview.
+
+**Consent.** The yes covers screens and time on them; actions are recorded either way, tagged with the answer. The app uses its existing "Help improve myHoodora" choice (feed card and Settings → Privacy): the same yes sends screens to our API and adds the header, in every build. Firebase Analytics still runs only in production builds. The web gains the same: a one-time feed card and a switch in Settings → Privacy, with proof kept in the browser (`mh-usage-analytics.v1`: choice, time, `ANALYTICS_POLICY_VERSION`).

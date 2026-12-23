@@ -11,6 +11,8 @@ export interface EmailMessage {
   /** Provider-side de-duplication (Resend: Idempotency-Key, 24 h). */
   idempotencyKey: string;
   tags?: { name: string; value: string }[];
+  /** Extra message headers (List-Unsubscribe on news emails). */
+  headers?: Record<string, string>;
 }
 
 export interface EmailProvider {
@@ -32,10 +34,12 @@ export interface PushMessage {
   title: string;
   body?: string;
   data?: Record<string, string>;
+  /** A picture to show with it, where the phone can. */
+  image?: string;
 }
 
 /** Per message, in the order sent. `unregistered`: the device token is dead (app removed, push turned off); stop using it. */
-export type PushOutcome = { ok: true } | { ok: false; unregistered: boolean; error: string };
+export type PushOutcome = { ok: true; /** Asked about later with `receipts`. */ ticketId?: string } | { ok: false; unregistered: boolean; error: string };
 
 /** Push to phones (the mobile app). Expo's push service today; FCM/APNs directly would be another adapter. */
 export interface PushProvider {
@@ -43,6 +47,13 @@ export interface PushProvider {
   /** True if the provider can deliver to this token at all (a token from another provider is refused at registration). */
   accepts(token: string): boolean;
   send(messages: PushMessage[]): Promise<PushOutcome[]>;
+  /**
+   * What became of accepted pushes: handed to Apple or Google ("ok"), or refused by them. Ids it has no
+   * answer for yet are left out. Not whether the phone showed it: neither company reports that.
+   */
+  receipts?(ticketIds: string[]): Promise<Map<string, PushReceipt>>;
 }
+
+export type PushReceipt = { ok: true } | { ok: false; unregistered: boolean; error: string };
 
 export const PUSH_PROVIDER = Symbol("PUSH_PROVIDER");

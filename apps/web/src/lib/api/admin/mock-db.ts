@@ -568,11 +568,14 @@ export const platformSettings = (): PlatformSettings => {
     appUpdatesAuto: stored.appUpdatesAuto ?? { ...DEFAULT_APP_UPDATES_AUTO },
     appStoreStatus: stored.appStoreStatus ?? { android: { ...NO_STORE_CHECK }, ios: { ...NO_STORE_CHECK } },
     blockedTerms: stored.blockedTerms ?? [],
+    nudgeTerms: stored.nudgeTerms ?? [],
+    blockedSites: stored.blockedSites ?? [],
+    digestOn: stored.digestOn ?? false,
   };
 };
 
 const storedPlatformSettings = () =>
-  load<Omit<PlatformSettings, "hoodoraAi" | "appUpdates" | "appUpdatesAuto" | "appStoreStatus" | "blockedTerms"> & Partial<Pick<PlatformSettings, "hoodoraAi" | "appUpdates" | "appUpdatesAuto" | "appStoreStatus" | "blockedTerms">>>("admin-settings", () => ({
+  load<Omit<PlatformSettings, "hoodoraAi" | "appUpdates" | "appUpdatesAuto" | "appStoreStatus" | "blockedTerms" | "nudgeTerms"> & Partial<Pick<PlatformSettings, "hoodoraAi" | "appUpdates" | "appUpdatesAuto" | "appStoreStatus" | "blockedTerms" | "nudgeTerms">>>("admin-settings", () => ({
     reportReasons: [
       { id: "harassment", label: "Harassment or hate", severity: "high", staffOnly: true },
       { id: "scam", label: "Scam or fraud", severity: "high", staffOnly: true },

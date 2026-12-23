@@ -17,6 +17,7 @@ import { dayLabel } from "@/shared/utils/time";
 import { GlassSurface } from "./glass-surface";
 import { IconButton } from "./icon-button";
 import { InlineAlert } from "./inline-alert";
+import { LinkedParts } from "./linked-text";
 import { Text } from "./text";
 
 /**
@@ -165,7 +166,11 @@ export function BubbleBody({ mine, body, photos = [], documents = [], quote, del
               </View>
             </Pressable>
           ))}
-      {!deleted && body ? <Text style={[{ color: fg }, (media || documents.length > 0) && styles.caption]}>{body}</Text> : null}
+      {!deleted && body ? (
+        <Text style={[{ color: fg }, (media || documents.length > 0) && styles.caption]}>
+          <LinkedParts text={body} colour={mine ? fg : undefined} />
+        </Text>
+      ) : null}
     </View>
   );
 }

@@ -38,6 +38,9 @@ import { ActionDialog } from "@/components/admin/action-dialog";
 import { useAuth } from "@/context/AuthContext";
 import { removeSecondaryHood } from "@/lib/api/admin/hood-requests";
 import { toast } from "sonner";
+import { Switch } from "@/features/settings/ui";
+import { setTestAccount } from "@/lib/api/admin/platform";
+import { errorMessage } from "@/lib/api/client";
 import { InvitePanel } from "../invites/invite-panel";
 import { BuilderPanel } from "../engagement/builder-panel";
 
@@ -387,6 +390,28 @@ export function NeighbourDetailPage({ uid }: { uid: string }) {
                 Addresses are visible to staff only. Neighbours only ever see
                 the Hood name.
               </p>
+              {can("settings.manage") && (
+                <div className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-4 text-sm">
+                  <span>
+                    <span className="block font-semibold">One of our test accounts</span>
+                    <span className="block text-xs text-muted-foreground">Leaves it out of Insights and campaign scores.</span>
+                  </span>
+                  <Switch
+                    label="One of our test accounts"
+                    checked={Boolean(n.testAccount)}
+                    onChange={(on) => {
+                      if (!user) return;
+                      setTestAccount(user, n.uid, on).then(
+                        () => {
+                          toast.success(on ? "Left out of the figures." : "Counted in the figures.");
+                          void person.refetch();
+                        },
+                        (err) => toast.error(errorMessage(err)),
+                      );
+                    }}
+                  />
+                </div>
+              )}
             </Panel>
             <Panel title="Also following">
               {!n.secondaryHoods?.length ? (

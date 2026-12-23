@@ -45,6 +45,16 @@ import { SeasonsModule } from "./seasons/seasons.module";
 import { EngagementModule } from "./engagement/engagement.module";
 import { FunnelModule } from "./funnel/funnel.module";
 import { LookupOutcomesModule } from "./lookups/lookup-outcomes.module";
+import { AchievementsModule } from "./achievements/achievements.module";
+import { CampaignsModule } from "./campaigns/campaigns.module";
+import { GreetingsModule } from "./greetings/greetings.module";
+import { RewardsModule } from "./rewards/rewards.module";
+import { ActivityModule } from "./activity/activity.module";
+import { EngagementInsightsModule } from "./insights/engagement-insights.module";
+import { NewsEmailsModule } from "./news-emails/news-emails.module";
+import { NudgesModule } from "./nudges/nudges.module";
+import { AnalyticsModule } from "./analytics/analytics.module";
+import { FlagsModule } from "./flags/flags.module";
 import { HoodSpreadModule } from "./insights/hood-spread.module";
 import { ModConsoleModule } from "./mod-console/mod-console.module";
 import { DashboardsModule } from "./dashboards/dashboards.module";
@@ -78,6 +88,8 @@ import { UsersModule } from "./users/users.module";
     PlatformModule,
     ModerationRegistryModule,
     AccountLifecycleModule,
+    ActivityModule,
+    AchievementsModule,
 
     // Domains
     AuthModule,
@@ -94,6 +106,14 @@ import { UsersModule } from "./users/users.module";
     FunnelModule,
     LookupOutcomesModule,
     HoodSpreadModule,
+    EngagementInsightsModule,
+    NewsEmailsModule,
+    NudgesModule,
+    AnalyticsModule,
+    FlagsModule,
+    CampaignsModule,
+    GreetingsModule,
+    RewardsModule,
     ModConsoleModule,
     DashboardsModule,
     SearchModule,

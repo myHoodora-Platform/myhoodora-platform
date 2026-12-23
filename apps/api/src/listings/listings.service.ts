@@ -1,9 +1,11 @@
-import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, OnModuleInit } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, OnModuleInit } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { Ad, type AdDocument } from "../ads/ad.schema";
 import { liveAdFilter, reaches } from "../ads/domain/targeting";
 import { Model, Types, type QueryFilter } from "mongoose";
 import { HoodsService } from "../hoods/hoods.service";
+import { JobsService } from "../jobs/jobs.service";
+import { HOOD_NUDGE_JOB, hoodNudgeJob } from "../nudges/nudge-jobs";
 import { ModerationRegistry } from "../moderation/moderation-registry";
 import { RealtimeService } from "../realtime/realtime.service";
 import type { Viewer } from "../shared/auth/viewer";
@@ -55,6 +57,8 @@ const MAX_LISTINGS_PER_DAY = 10;
 
 @Injectable()
 export class ListingsService implements OnModuleInit {
+  private readonly logger = new Logger("Listings");
+
   constructor(
     @InjectModel(Listing.name) private readonly listings: Model<ListingDocument>,
     @InjectModel(Ad.name) private readonly ads: Model<AdDocument>,
@@ -64,6 +68,7 @@ export class ListingsService implements OnModuleInit {
     private readonly registry: ModerationRegistry,
     private readonly realtime: RealtimeService,
     private readonly accounts: AccountLifecycle,
+    private readonly jobs: JobsService,
   ) {}
 
   onModuleInit() {
@@ -217,6 +222,11 @@ export class ListingsService implements OnModuleInit {
       photos: dto.photos,
     });
     this.realtime.toHood(hoodId, "listing.created", { id: String(doc._id) });
+    if (free) {
+      // Neighbours who asked to hear about free things get one push a day (nudges/hood-nudges.service.ts).
+      const { payload, opts } = hoodNudgeJob("free", String(doc._id));
+      await this.jobs.enqueue(HOOD_NUDGE_JOB, payload, opts).catch((err: unknown) => this.logger.warn(`Listing ${String(doc._id)}: nudge not queued: ${(err as Error).message}`));
+    }
     return (await this.toViews([doc.toObject() as Row]))[0]!;
   }
 

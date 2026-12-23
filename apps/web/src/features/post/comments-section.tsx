@@ -1,5 +1,6 @@
 "use client";
 
+import { LinkedText } from "@/components/shared/linked-text";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -104,7 +105,7 @@ export function CommentsSection({ postId, onCountChange }: CommentsSectionProps)
   const me = user ? resolveAuthor(user.uid, viewer) : null;
 
   return (
-    <section id="comments" aria-labelledby="comments-heading" className="scroll-mt-24 space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5">
+    <section id="comments" data-private data-area="comments" aria-labelledby="comments-heading" className="scroll-mt-24 space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5">
       <h2 id="comments-heading" className="flex items-center gap-2 text-base font-bold">
         <MessageCircle className="size-5 text-primary" aria-hidden />
         Comments {comments && comments.length > 0 && <span className="text-muted-foreground">({comments.length})</span>}
@@ -135,7 +136,7 @@ export function CommentsSection({ postId, onCountChange }: CommentsSectionProps)
                       </Link>
                       <AuthorBadge kind={c.author?.kind} staff={c.author?.staff} />
                     </span>
-                    <p className="text-[15px] whitespace-pre-wrap text-foreground/90">{c.content}</p>
+                    <p className="text-[15px] whitespace-pre-wrap text-foreground/90"><LinkedText text={c.content} /></p>
                   </div>
                   <div className="mt-1 flex items-center gap-3 px-2 text-xs text-muted-foreground">
                     <span>{timeAgo(c.createdAt)}</span>

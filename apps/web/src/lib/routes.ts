@@ -39,6 +39,8 @@ export const ROUTES = {
   leads: "/leads",
   invite: "/invite",
   inviteLink: (code: string) => `/i/${code}`,
+  festive: "/festive",
+  feedback: (id: string) => `/feedback/${id}`,
   help: "/help",
   guidelines: "/guidelines",
 
@@ -70,6 +72,8 @@ export const PUBLIC_PATHS = [
   "/child-safety",
   "/reset-password",
   "/verify-email",
+  // From the emails themselves, signed in or not.
+  "/unsubscribe",
 ] as const;
 // "/business/claim" is under /business but needs a signed-in user; the page itself handles that.
 // "/i/<code>": a neighbour's personal invite link (plan WP-E).
@@ -79,9 +83,11 @@ export const PUBLIC_PREFIXES = ["/coming-soon", "/business", "/privacy/versions"
 /**
  * A shared post opened by someone who isn't signed in: `/p/<id>` shows the public preview
  * (`/shared/p/<id>`, Nextdoor-style: full for Anyone posts, a teaser otherwise) instead of the login
- * page. The address bar keeps `/p/<id>`, so the same link works once they've joined.
+ * page. The address bar keeps `/p/<id>`, so the same link works once they've joined. `/festive` works
+ * the same way: the campaign in the app, its public page for everyone else.
  */
 export function sharedPostRewrite(pathname: string): string | null {
+  if (pathname === "/festive" || pathname === "/festive/") return "/shared/festive";
   const m = /^\/p\/([0-9a-f]{24})\/?$/i.exec(pathname);
   return m ? `/shared/p/${m[1]!.toLowerCase()}` : null;
 }

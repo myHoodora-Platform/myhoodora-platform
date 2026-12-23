@@ -12,8 +12,8 @@ import { Panel } from "@/components/admin/detail";
 import { timeAgo } from "@/components/admin/format";
 import { useAuth } from "@/context/AuthContext";
 import { errorMessage } from "@/lib/api/client";
-import { checkAppStores, getPlatformSettings, listSignups, updatePlatformSettings } from "@/lib/api/admin/platform";
-import type { PlatformSettings, ReportSeverity, SignupEntry } from "@/lib/api/admin/types";
+import { checkAppStores, checkWords, getPlatformSettings, listSignups, updatePlatformSettings } from "@/lib/api/admin/platform";
+import type { PlatformSettings, ReportSeverity, SignupEntry, WordsCheck } from "@/lib/api/admin/types";
 import { ALERT_ACTIVE_HOURS, URGENT_WINDOW_HOURS } from "@/features/alerts/lifecycle";
 import { DEFAULT_HOODORA_AI, safeStudioUrl } from "@/lib/hoodora-ai";
 import { appVersionRuleProblem, DEFAULT_APP_UPDATES, DEFAULT_APP_UPDATES_AUTO, MAX_REQUIRE_AFTER_DAYS, minimumFollowsOn, NO_STORE_CHECK, type AppUpdatesAuto, type AppUpdatesDraft, type AppVersionRuleDraft } from "@/lib/app-updates";
@@ -182,7 +182,16 @@ export function PlatformPage() {
               dirty={dirty}
             />
 
-            <BlockedWordsPanel value={draft.blockedTerms ?? []} onChange={(blockedTerms) => setDraft({ ...draft, blockedTerms })} />
+            <WordListsPanels
+              blocked={draft.blockedTerms ?? []}
+              nudge={draft.nudgeTerms ?? []}
+              onBlocked={(blockedTerms) => setDraft({ ...draft, blockedTerms })}
+              onNudge={(nudgeTerms) => setDraft({ ...draft, nudgeTerms })}
+            />
+
+            <BlockedSitesPanel value={draft.blockedSites ?? []} onChange={(blockedSites) => setDraft({ ...draft, blockedSites })} />
+
+            <DigestPanel on={draft.digestOn ?? false} onChange={(digestOn) => setDraft({ ...draft, digestOn })} />
 
             <AppPromptsPanel value={draft.appPrompts ?? DEFAULT_APP_PROMPTS} onChange={(appPrompts) => setDraft({ ...draft, appPrompts })} />
 
@@ -424,44 +433,190 @@ function AppUpdatesPanel({
 const MAX_BLOCKED_TERMS = 500;
 const MAX_BLOCKED_TERM_LENGTH = 60;
 
-/**
- * Words the content filter refuses on top of its built-in list (sexual content, slurs, the worst swear
- * words, threats to kill). One per line; "word*" also covers longer words that start with it.
- */
-function BlockedWordsPanel({ value, onChange }: { value: string[]; onChange: (next: string[]) => void }) {
-  const parse = (raw: string) => raw.split("\n").map((t) => t.trim()).filter(Boolean).slice(0, MAX_BLOCKED_TERMS);
+/** New lines or commas, trimmed, no empties, within the limit. */
+export const parseWordList = (raw: string) => raw.split(/[\n,]/).map((t) => t.trim()).filter(Boolean).slice(0, MAX_BLOCKED_TERMS);
+
+/** One list of words or phrases in a textarea: new lines or commas between them, as Instagram's Hidden Words takes them. */
+function WordListField({ label, placeholder, value, onChange }: { label: string; placeholder: string; value: string[]; onChange: (next: string[]) => void }) {
   const [text, setText] = useState(value.join("\n"));
   // Follow the saved list (after Save or a reload) without fighting the cursor while typing.
-  useEffect(() => setText((current) => (parse(current).join("\n") === value.join("\n") ? current : value.join("\n"))), [value]);
-  const terms = parse(text);
+  useEffect(() => setText((current) => (parseWordList(current).join("\n") === value.join("\n") ? current : value.join("\n"))), [value]);
+  const terms = parseWordList(text);
   const tooLong = terms.find((t) => t.length > MAX_BLOCKED_TERM_LENGTH);
   return (
-    <Panel title="Blocked words">
-      <p className="mb-3 text-sm text-muted-foreground">
-        Posts, comments, listings, messages, group names and profiles containing these are refused with &ldquo;Please rephrase&rdquo;. A built-in list already covers sexual content, slurs, the worst swear words and threats to kill; add local insults and anything else here.
-      </p>
+    <>
       <textarea
         value={text}
         rows={6}
         spellCheck={false}
-        aria-label="Blocked words, one per line"
-        placeholder={"one word or phrase per line\nolosho*"}
+        aria-label={label}
+        placeholder={placeholder}
         onChange={(e) => {
           setText(e.target.value);
-          onChange(parse(e.target.value));
+          onChange(parseWordList(e.target.value));
         }}
         className={`w-full rounded-lg border bg-card px-3 py-2 font-mono text-sm ${tooLong ? "border-destructive" : "border-border"}`}
       />
       <p className={`mt-2 text-xs ${tooLong ? "text-destructive" : "text-muted-foreground"}`}>
         {tooLong
           ? `"${tooLong.slice(0, 20)}…" is longer than ${MAX_BLOCKED_TERM_LENGTH} characters.`
-          : `${terms.length} of ${MAX_BLOCKED_TERMS}. Whole words only, so "ode" won't catch "code". End with * to cover longer words too (olosho* also catches oloshos). Spelling tricks such as p0rn or f.u.c.k are caught. Changes apply within a minute.`}
+          : `${terms.length} of ${MAX_BLOCKED_TERMS}. One per line, or separated by commas. Whole words only, so "ode" won't catch "code". End with * to cover longer words too (olosho* also catches oloshos), but check it with a sentence below first. Spelling tricks such as p0rn or f.u.c.k are caught. An emoji on its own line is matched wherever it appears, in any skin tone. Changes apply within a minute.`}
+      </p>
+    </>
+  );
+}
+
+/**
+ * Two tiers, as Nextdoor, Facebook and Instagram run them: words that are refused (on top of the built-in
+ * list: sexual content, slurs, the worst swear words, threats to kill), and words that only bring up the
+ * Kindness Reminder, which asks the writer to think again and still lets them post.
+ */
+function WordListsPanels({ blocked, nudge, onBlocked, onNudge }: { blocked: string[]; nudge: string[]; onBlocked: (next: string[]) => void; onNudge: (next: string[]) => void }) {
+  return (
+    <>
+      <Panel title="Blocked words">
+        <p className="mb-3 text-sm text-muted-foreground">
+          Posts, comments, listings, messages, group names and profiles containing these are refused with &ldquo;Please rephrase&rdquo;. A built-in list already covers sexual content, slurs, the worst swear words and threats to kill; add local insults and anything else here. For words that are rude but not always meant badly, use Nudge words instead.
+        </p>
+        <WordListField label="Blocked words, one per line or separated by commas" placeholder={"one word or phrase per line\nolosho*"} value={blocked} onChange={onBlocked} />
+      </Panel>
+      <Panel title="Nudge words">
+        <p className="mb-3 text-sm text-muted-foreground">
+          Not refused: before the post or comment goes up, the Kindness Reminder asks the writer to think again, and they can edit it or post anyway. Nextdoor found this changes about one in five flagged comments. Name-calling in English, Pidgin, Yoruba and Igbo (mumu, werey, olodo, ewu…) and threats are built in; add your own here.
+        </p>
+        <WordListField label="Nudge words, one per line or separated by commas" placeholder={"one word or phrase per line\nofe mmanu\n😡"} value={nudge} onChange={onNudge} />
+      </Panel>
+      <TryASentence blocked={blocked} nudge={nudge} />
+    </>
+  );
+}
+
+/** The site part of whatever an admin pastes (`https://www.Scam.ng/win` → `scam.ng`), as the API keeps it; null if it isn't one. */
+export function siteFromEntry(entry: string): string | null {
+  const raw = entry.trim().toLowerCase().replace(/^\*\./, "");
+  if (!raw) return null;
+  try {
+    const host = new URL(/^[a-z][a-z0-9+.-]*:\/\//.test(raw) ? raw : `https://${raw}`).hostname.replace(/^www\./, "").replace(/\.$/, "");
+    return /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]{2,63}$/.test(host) ? host : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sites nobody may link to (scams, fake giveaways), the way Facebook blocks spam domains: a post, comment
+ * or message linking there is refused, and no preview card is ever made for it, even on older posts.
+ */
+function BlockedSitesPanel({ value, onChange }: { value: string[]; onChange: (next: string[]) => void }) {
+  const [text, setText] = useState(value.join("\n"));
+  useEffect(() => setText((current) => (parseWordList(current).join("\n") === value.join("\n") ? current : value.join("\n"))), [value]);
+  const entries = parseWordList(text);
+  const notSites = entries.filter((e) => !siteFromEntry(e));
+  return (
+    <Panel title="Blocked sites">
+      <p className="mb-3 text-sm text-muted-foreground">
+        Posts, comments and messages that link to these sites are refused with &ldquo;Links to … aren&rsquo;t allowed on myHoodora&rdquo;, and they never get a preview card, even on posts made before you added them. Paste a link or type the site; a site also covers everything under it, so scam.ng blocks win.scam.ng too.
+      </p>
+      <textarea
+        value={text}
+        rows={4}
+        spellCheck={false}
+        aria-label="Blocked sites, one per line or separated by commas"
+        placeholder={"one site per line\nscam-giveaway.ng"}
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(parseWordList(e.target.value));
+        }}
+        className={`w-full rounded-lg border bg-card px-3 py-2 font-mono text-sm ${notSites.length ? "border-destructive" : "border-border"}`}
+      />
+      <p className={`mt-2 text-xs ${notSites.length ? "text-destructive" : "text-muted-foreground"}`}>
+        {notSites.length
+          ? `"${notSites[0]!.slice(0, 30)}" isn't a site name, so it won't be saved.`
+          : `${entries.length} of ${MAX_BLOCKED_TERMS}. Saved as the bare site name. Changes apply within a minute.`}
       </p>
     </Panel>
   );
 }
 
+/** "Would this be refused?", with the lists as they are on screen, saved or not. Nothing is stored. */
+function TryASentence({ blocked, nudge }: { blocked: string[]; nudge: string[] }) {
+  const { user } = useAuth();
+  const { role } = useAdminSession();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ text: string; check: WordsCheck } | null>(null);
+  const run = async () => {
+    if (!user || !text.trim()) return;
+    setBusy(true);
+    try {
+      setResult({ text, check: await checkWords(user, { text, blockedTerms: blocked, nudgeTerms: nudge }, role) });
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stale = result && result.text !== text;
+  return (
+    <Panel title="Try a sentence">
+      <p className="mb-3 text-sm text-muted-foreground">Check what a post would meet with the words above, before or after saving them. Nothing you type here is kept.</p>
+      <form
+        className="flex flex-wrap gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run();
+        }}
+      >
+        <input aria-label="A sentence to try" value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} placeholder="Na olosho dey that corner" className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-sm" />
+        <Button type="submit" variant="outline" disabled={busy || !text.trim()}>
+          {busy ? "Checking…" : "Check"}
+        </Button>
+      </form>
+      {result && !stale && <WordsVerdict check={result.check} />}
+    </Panel>
+  );
+}
+
+const NUDGE_REASON_WORDS: Record<string, string> = { insult: "name-calling", threat: "a threat", shouting: "shouting (mostly capitals)" };
+
+export function wordsVerdictLine(c: WordsCheck): { tone: "bad" | "warn" | "ok"; line: string } {
+  if (c.verdict === "blocked") {
+    if (c.source === "threat") return { tone: "bad", line: "Refused: a threat to kill or hurt someone." };
+    if (c.source === "admin") return { tone: "bad", line: `Refused: matches your blocked word “${c.term}”.` };
+    return { tone: "bad", line: "Refused by the built-in list." };
+  }
+  if (c.verdict === "nudge" && c.nudge) {
+    const why = c.nudge.reasons.map((r) => NUDGE_REASON_WORDS[r] ?? r).join(", ");
+    return { tone: "warn", line: `Allowed, with the Kindness Reminder first (${why}${c.nudge.term ? `: your nudge word “${c.nudge.term}”` : ""}).` };
+  }
+  return { tone: "ok", line: "Allowed, no reminder." };
+}
+
+function WordsVerdict({ check }: { check: WordsCheck }) {
+  const { tone, line } = wordsVerdictLine(check);
+  return (
+    <p role="status" className={`mt-3 rounded-lg px-3 py-2 text-sm font-medium ${tone === "bad" ? "bg-destructive/10 text-destructive" : tone === "warn" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" : "bg-primary/10 text-primary"}`}>
+      {line}
+    </p>
+  );
+}
+
 /** "Get the app" on the mobile website (plan WP-H): a slim banner, and a sheet at good moments only. */
+/** The neighbourhood digest email, for everyone at once. Off until switched on. */
+function DigestPanel({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <Panel title="Neighbourhood digest emails">
+      <p className="mb-3 text-sm text-muted-foreground">
+        One email a day (or a week, as each person chooses) from 7 am, with their Hood&apos;s top posts, events, free things and comments they haven&apos;t seen. Never sent when there&apos;s nothing new. While this is off, nobody gets one and settings show the digest as coming soon. Check your email plan can take one email per verified neighbour a day before switching it on.
+      </p>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" className="size-4" checked={on} onChange={(e) => onChange(e.target.checked)} />
+        <span className="font-medium">Send the digest</span>
+      </label>
+    </Panel>
+  );
+}
+
 function AppPromptsPanel({ value, onChange }: { value: AppPrompts; onChange: (next: AppPrompts) => void }) {
   return (
     <Panel title="App prompts">

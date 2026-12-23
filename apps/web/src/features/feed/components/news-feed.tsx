@@ -19,7 +19,8 @@ import { useComposer } from "../composer-context";
 import { useFeed } from "../feed-context";
 import { CameFromCard } from "@/features/shared-post/came-from-card";
 import { WhoInvitedYouCard } from "@/features/invites/who-invited-you-card";
-import { SeasonGreeting } from "@/features/season/season-greeting";
+import { UsageConsentCard } from "@/features/analytics/usage-consent-card";
+import { FestiveSlot } from "@/features/campaign/campaign-banner";
 import { ChallengeStrip } from "@/features/invites/challenge-strip";
 import { ComposerPrompt } from "./composer-prompt";
 import { FeedSkeleton } from "./feed-skeleton";
@@ -84,9 +85,10 @@ export function NewsFeed() {
     <div className="space-y-4">
       <h1 className="sr-only">Home</h1>
       <ChallengeStrip />
-      <SeasonGreeting />
+      <FestiveSlot />
       <CameFromCard />
       <WhoInvitedYouCard />
+      <UsageConsentCard />
       <ComposerPrompt />
       <div data-tour="feed-filters">
         <FilterChips

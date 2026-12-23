@@ -16,6 +16,7 @@ import { withTransaction } from "../shared/db/transaction";
 import { EmailVerificationService } from "../verification/email-verification.service";
 import { JobsService } from "../jobs/jobs.service";
 import { SUPPORT_WELCOME_JOB } from "../inbound/support-welcome";
+import { AchievementsService, type AchievementView } from "../achievements/achievements.module";
 import { mergePreferences, type Preferences } from "./domain/preferences";
 import { AccountDeletionService } from "./account-deletion.service";
 import { IntegrationEventsService } from "../oauth/integration-events.service";
@@ -62,6 +63,8 @@ export interface MeResponse {
   closure: AccountClosure | null;
   /** The newest Terms and Privacy Policy versions they agreed to; null: never. Clients compare with the current ones. */
   legal: { terms: string | null; privacy: string | null };
+  /** Earned for good, newest first (contract §53), as on the public profile. Absent when there are none. */
+  achievements?: AchievementView[];
 }
 
 export type AccountClosure = { kind: "deactivated"; since: string } | { kind: "deleting"; since: string; deleteAt: string };
@@ -102,6 +105,8 @@ export interface PublicProfile {
   kind?: "neighbour" | "organisation" | "team";
   /** Hood Builder mascot and streak ring (contract §42); already empty when badges are switched off. */
   badge?: { builder?: true; tier?: "bronze" | "silver" | "gold"; streak?: number };
+  /** Earned for good, newest first (contract §53). Absent when there are none. */
+  achievements?: AchievementView[];
 }
 
 /** Who wrote a post or comment, as neighbours see them (UsersService.authorCards). */
@@ -161,6 +166,7 @@ export class UsersService implements OnModuleInit {
     private readonly lifecycle: AccountLifecycle,
     private readonly deletion: AccountDeletionService,
     private readonly jobs: JobsService,
+    private readonly achievements: AchievementsService,
     @Optional() private readonly events?: IntegrationEventsService,
   ) {}
 
@@ -208,7 +214,7 @@ export class UsersService implements OnModuleInit {
         await existing.save();
         await this.events?.accountChanged(existing.uid);
       }
-      return toMe(existing);
+      return this.withAchievements(toMe(existing));
     }
 
     // No account for this sign-in, but maybe one for this address: someone whose Firebase sign-in was
@@ -302,7 +308,13 @@ export class UsersService implements OnModuleInit {
   async me(uid: string): Promise<MeResponse> {
     const user = await this.findByUid(uid);
     if (!user) throw new NotFoundException("Profile not found. Sign in again to create it.");
-    return toMe(user);
+    return this.withAchievements(toMe(user));
+  }
+
+  /** Their badges on their own profile, so the apps needn't ask for their public one as well. */
+  private async withAchievements(me: MeResponse): Promise<MeResponse> {
+    const achievements = await this.achievements.of(me.uid);
+    return achievements.length ? { ...me, achievements } : me;
   }
 
   /**
@@ -601,6 +613,7 @@ export class UsersService implements OnModuleInit {
       if (me?.blockedUids?.includes(uid) || target.blockedUids?.includes(viewer.uid)) throw new NotFoundException("This neighbour isn't available.");
     }
     const hood = target.neighborhoodId ? (await this.hoods.findManyByIds([target.neighborhoodId])).get(target.neighborhoodId) : undefined;
+    const achievements = await this.achievements.of(uid);
     const showSince = target.preferences?.privacy?.showNeighbourSince !== false;
     return {
       uid: target.uid,
@@ -612,14 +625,15 @@ export class UsersService implements OnModuleInit {
       verified: target.verificationStatus === "verified",
       kind: "neighbour",
       ...(target.engagement?.badge && { badge: target.engagement.badge }),
+      ...(achievements.length && { achievements }),
     };
   }
 
   /**
    * GET /users/search (contract §8 invites): verified, active neighbours in
-   * the caller's own Hood whose name matches. Blocks either way are hidden.
+   * the caller's own Hood, A to Z, or only those whose name matches. Blocks either way are hidden.
    */
-  async search(viewer: Viewer, q: string): Promise<PublicProfile[]> {
+  async search(viewer: Viewer, q: string, page: { skip?: number; limit?: number; messageable?: boolean } = {}): Promise<PublicProfile[]> {
     if (!viewer.hoodId) return [];
     const re = searchRegex(q);
     const hidden = await this.hiddenAuthorsFor(viewer.uid);
@@ -631,9 +645,13 @@ export class UsersService implements OnModuleInit {
         accountStatus: { $ne: "suspended" },
         uid: { $nin: [viewer.uid, ...hidden] },
         ...(re && { displayName: re }),
+        ...(page.messageable && { "preferences.privacy.messaging": { $nin: ["nobody", "contacts"] } }),
       })
-      .sort({ displayName: 1 })
-      .limit(20)
+      // "ada" sorts beside "Ada", and the uid keeps two people of one name in the same order on every page.
+      .collation({ locale: "en", strength: 2 })
+      .sort({ displayName: 1, uid: 1 })
+      .skip(page.skip ?? 0)
+      .limit(page.limit ?? 20)
       .lean<User[]>()
       .exec();
     const hood = (await this.hoods.findManyByIds([viewer.hoodId])).get(viewer.hoodId);

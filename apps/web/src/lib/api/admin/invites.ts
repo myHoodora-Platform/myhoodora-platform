@@ -9,13 +9,13 @@ function requireLive(): void {
 }
 
 /** live: GET /admin/invites — top inviters and Hoods. */
-export async function getInviteLeaderboard(user: User, q: { from?: string; hoodId?: string } = {}): Promise<InviteLeaderboard> {
+export async function getInviteLeaderboard(user: User, q: { from?: string; to?: string; hoodId?: string } = {}): Promise<InviteLeaderboard> {
   requireLive();
   return adminGet<InviteLeaderboard>(user, "/invites", q);
 }
 
 /** live: GET /admin/invites?format=csv — downloads the spreadsheet. */
-export async function downloadInviteCsv(user: User, q: { from?: string; hoodId?: string } = {}): Promise<void> {
+export async function downloadInviteCsv(user: User, q: { from?: string; to?: string; hoodId?: string } = {}): Promise<void> {
   requireLive();
   const res = await fetch(`${API_BASE_URL}/admin/invites${qs({ ...q, format: "csv" })}`, { headers: { Authorization: `Bearer ${await user.getIdToken()}` } });
   if (!res.ok) throw new ApiError("Couldn't download the spreadsheet.", res.status, "server");

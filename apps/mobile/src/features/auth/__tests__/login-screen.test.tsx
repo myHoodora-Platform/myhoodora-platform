@@ -8,9 +8,28 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ canGoBack: () => true, back: jest.fn() }),
 }));
 
-beforeEach(() => mockSignIn.mockReset());
+// The campaign, from app-config: off unless a test switches it on.
+const mockCampaign = { current: null as null | { key: string; chapter: "hoodmas" | "goals"; title: string; tagline: string; endsAt: string; prize: null } };
+jest.mock("@/features/campaign/campaign-api", () => ({ useCampaignBanner: () => mockCampaign.current }));
+
+beforeEach(() => {
+  mockSignIn.mockReset();
+  mockCampaign.current = null;
+});
 
 describe("LoginScreen", () => {
+  it("while the festive campaign is on: its greeting over its picture, and the same form", async () => {
+    await render(<LoginScreen />);
+    expect(screen.queryByText("12 Days of Hoodmas is on")).toBeNull();
+    mockCampaign.current = { key: "hoodmas-2026", chapter: "hoodmas", title: "12 Days of Hoodmas", tagline: "Celebrate your Hood.", endsAt: "2027-01-26T00:00:00Z", prize: null };
+    await render(<LoginScreen />);
+    expect(screen.getByText("12 Days of Hoodmas is on")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Log in" })).toBeTruthy();
+    mockCampaign.current = { ...mockCampaign.current, chapter: "goals", title: "New Year, New Hood Goals" };
+    await render(<LoginScreen />);
+    expect(screen.getByText("Happy New Year from myHoodora")).toBeTruthy();
+  });
+
   it("checks the form with the web's rules before calling Firebase", async () => {
     await render(<LoginScreen />);
     await fireEvent.press(screen.getByRole("button", { name: "Log in" }));

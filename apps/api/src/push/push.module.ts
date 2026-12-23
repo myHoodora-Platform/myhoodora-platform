@@ -5,6 +5,7 @@ import { ExpoPushAdapter } from "../communications/providers/expo-push.adapter";
 import { LogPushAdapter } from "../communications/providers/log-push.adapter";
 import { PUSH_PROVIDER, type PushProvider } from "../communications/providers/providers";
 import { PushDevice, PushDeviceSchema } from "./push-device.schema";
+import { PushOpen, PushOpenSchema, PushSend, PushSendSchema } from "./push-send.schema";
 import { PushController } from "./push.controller";
 import { PushService } from "./push.service";
 
@@ -24,7 +25,11 @@ export function createPushProvider(config: ConfigService, logger = new Logger("P
 
 @Global()
 @Module({
-  imports: [MongooseModule.forFeature([{ name: PushDevice.name, schema: PushDeviceSchema }])],
+  imports: [MongooseModule.forFeature([
+      { name: PushDevice.name, schema: PushDeviceSchema },
+      { name: PushSend.name, schema: PushSendSchema },
+      { name: PushOpen.name, schema: PushOpenSchema },
+    ])],
   controllers: [PushController],
   providers: [PushService, { provide: PUSH_PROVIDER, inject: [ConfigService], useFactory: (config: ConfigService) => createPushProvider(config) }],
   exports: [PushService, PUSH_PROVIDER],

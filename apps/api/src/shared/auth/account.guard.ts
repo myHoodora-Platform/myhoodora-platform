@@ -4,6 +4,7 @@ import { Reflector } from "@nestjs/core";
 import { InjectModel } from "@nestjs/mongoose";
 import type { DecodedIdToken } from "firebase-admin/auth";
 import { Model } from "mongoose";
+import { ActivityService } from "../../activity/activity.service";
 import { User, UserDocument } from "../../users/schemas/user.schema";
 import { capabilitiesOf, effectiveAccountStatus } from "../authz/roles";
 import { IS_PUBLIC_KEY } from "./public.decorator";
@@ -28,6 +29,7 @@ export class AccountGuard implements CanActivate {
     private readonly reflector: Reflector,
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
     config: ConfigService,
+    private readonly activity: ActivityService,
   ) {
     this.strictHoodAccess = config.get<boolean>("verification.strictHoodAccess") !== false;
     this.requireConfirmedEmail = config.get<boolean>("verification.requireConfirmedEmail") !== false;
@@ -36,7 +38,7 @@ export class AccountGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [context.getHandler(), context.getClass()])) return true;
-    const req = context.switchToHttp().getRequest<{ user?: DecodedIdToken; viewer?: Viewer }>();
+    const req = context.switchToHttp().getRequest<{ user?: DecodedIdToken; viewer?: Viewer; path: string; headers: Record<string, string | string[] | undefined> }>();
     if (!req.user) return true; // FirebaseAuthGuard already rejected unauthenticated requests.
 
     const doc = await this.users.findOne({ uid: req.user.uid }).lean<User>().exec();
@@ -81,6 +83,9 @@ export class AccountGuard implements CanActivate {
     // Closed by its owner: only the routes that let them see that and reactivate (or sign out) work.
     if (doc?.deactivatedAt && !allowSuspended) {
       throw new ForbiddenException("This account is deactivated. Reactivate it to use myHoodora again.");
+    }
+    if (doc && !doc.deactivatedAt && viewer.accountStatus !== "suspended") {
+      this.activity.touch({ uid: viewer.uid, hoodId: viewer.hoodId, verified: verificationStatus === "verified" }, { path: req.path, userAgent: String(req.headers["user-agent"] ?? "") });
     }
     return true;
   }

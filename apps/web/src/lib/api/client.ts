@@ -1,4 +1,5 @@
 import type { User } from "firebase/auth";
+import { analyticsHeader } from "../analytics/consent-flag";
 import { ApiError, FRIENDLY_MESSAGES, MAX_RETRY_AFTER_MS, REQUEST_TIMEOUT_MS, errorFor } from "@myhoodora/api-contract/errors";
 import { API_BASE_URL } from "./config";
 
@@ -32,6 +33,7 @@ export async function apiFetch<T>(
       signal: rest.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: {
         Authorization: `Bearer ${token}`,
+        ...analyticsHeader(),
         ...(json !== undefined && { "Content-Type": "application/json" }),
         ...headers,
       },

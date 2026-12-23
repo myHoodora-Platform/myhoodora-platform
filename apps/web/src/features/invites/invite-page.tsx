@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, Download, MessageCircle, Printer, Share2, UserPlus } from "lucide-react";
+import { Check, Copy, MessageCircle, Printer, Share2, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { ROUTES } from "@/lib/routes";
 import { toast } from "sonner";
 import { Button } from "@myhoodora/ui/button";
-import { badgePath, badgeShareText, BUILDER_INVITES } from "@myhoodora/api-contract/invites";
+import { badgePath, badgeShareText, BUILDER_INVITES, inviteShareText } from "@myhoodora/api-contract/invites";
 import { useAuth } from "@/context/AuthContext";
 import { ProblemState } from "@/components/shared/connection-states";
 import { isLive } from "@/lib/api/config";
@@ -14,6 +14,7 @@ import { useNeighbourhood } from "@/hooks/use-neighbourhood";
 import { timeAgo } from "@/lib/time";
 import { loadInvites, useEngagement, useInviteSummary } from "./use-invites";
 import { ParticipationBadge } from "@/components/shared/user-avatar";
+import { SavePictureButton } from "./save-picture";
 import { badgeLabel, STREAK_TIER_AT } from "@myhoodora/api-contract/engagement";
 
 /**
@@ -41,7 +42,7 @@ export function InvitePage() {
   if (!summary) return <div className="h-64 animate-pulse rounded-2xl bg-muted" aria-label="Loading" />;
 
   const hood = hoodName;
-  const message = `Join me on myHoodora${hood ? `, the app for ${hood}` : ""}: safety alerts, trusted recommendations and things for sale near us. ${summary.link}\n\nMy invite code: ${summary.code}`;
+  const message = inviteShareText(hood, summary.link, summary.code);
   const copy = async (what: "code" | "link") => {
     try {
       await navigator.clipboard.writeText(what === "code" ? summary.code : summary.link);
@@ -87,7 +88,7 @@ export function InvitePage() {
             href={`https://wa.me/?text=${encodeURIComponent(message)}`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#1fa855] px-4 text-sm font-semibold text-white hover:bg-[#1a9049]"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#1fa855] px-4 text-sm font-semibold text-white hover:bg-[#1a9049]"
           >
             <MessageCircle className="size-4" aria-hidden /> WhatsApp
           </a>
@@ -98,8 +99,9 @@ export function InvitePage() {
             <Share2 className="size-4" aria-hidden /> More ways
           </Button>
         </div>
-        <Link href={`${ROUTES.invite}/poster`} className="mt-3 flex items-center justify-center gap-2 rounded-xl border border-dashed border-border py-2.5 text-sm font-semibold hover:bg-muted">
-          <Printer className="size-4" aria-hidden /> Print a QR poster for your estate gate or notice board
+        <SharePreview code={summary.code} message={message} />
+        <Link href={`${ROUTES.invite}/poster`} className="mt-3 flex items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-2.5 text-sm font-semibold hover:bg-muted">
+          <Printer className="size-4 shrink-0" aria-hidden /> Print a QR poster for your estate gate or notice board
         </Link>
         <p className="mt-3 text-center text-xs text-muted-foreground">Posts you share carry your code too, so they count as invites.</p>
       </section>
@@ -226,11 +228,29 @@ function ChallengeProgress({ uid, fallbackInvites, code, link, hoodName }: { uid
           >
             <MessageCircle className="size-4" aria-hidden /> Share my badge
           </a>
-          <a href={`${badgePath(code)}/opengraph-image`} download={`myhoodora-badge-${code}.png`} className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-semibold hover:bg-muted">
-            <Download className="size-4" aria-hidden /> Save image
-          </a>
+          <SavePictureButton saveUrl={`/i/${code}/save?kind=badge`} preview={`${badgePath(code)}/opengraph-image`} label="Save image" className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-semibold hover:bg-muted" />
         </div>
       )}
     </div>
+  );
+}
+
+/** What arrives in the chat: the same picture WhatsApp fetches for the link, over the same words. */
+function SharePreview({ code, message }: { code: string; message: string }) {
+  const image = `/i/${code}/opengraph-image`;
+  return (
+    <figure className="mt-5">
+      <figcaption className="flex items-center justify-between gap-3 text-sm">
+        <span className="font-semibold">What your neighbours will see</span>
+        <SavePictureButton saveUrl={`/i/${code}/save`} preview={image} label="Save picture" className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline" />
+      </figcaption>
+      <div className="mt-2 rounded-2xl bg-[#e7ddd3] p-3 dark:bg-[#0b141a] sm:p-4">
+        <div className="mx-auto max-w-md rounded-xl rounded-tr-sm bg-[#d9fdd3] p-1 text-[#111b21] shadow-sm">
+          {/* eslint-disable-next-line @next/next/no-img-element -- our own generated picture, exactly as the link preview serves it */}
+          <img src={image} alt="The picture that comes with your link" width={1200} height={630} className="h-auto w-full rounded-lg bg-[#0b5a53]" />
+          <p className="px-2 pt-2 pb-1.5 text-sm break-words whitespace-pre-line">{message}</p>
+        </div>
+      </div>
+    </figure>
   );
 }

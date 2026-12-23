@@ -1,4 +1,5 @@
-import { Controller, Get, Injectable, Module } from "@nestjs/common";
+import { Controller, Get, Injectable, Module, Query } from "@nestjs/common";
+import { AudienceService } from "../analytics/audience.service";
 import { InjectConnection } from "@nestjs/mongoose";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { Connection, Types } from "mongoose";
@@ -75,16 +76,20 @@ type HoodRow = { _id: Types.ObjectId; name: string; city?: string; state?: strin
 
 @Injectable()
 export class HoodSpreadService {
-  constructor(@InjectConnection() private readonly connection: Connection) {}
+  constructor(
+    @InjectConnection() private readonly connection: Connection,
+    private readonly audience: AudienceService,
+  ) {}
 
   private col(name: string) {
     return this.connection.db!.collection(name);
   }
 
   /** Where neighbours are right now: by Hood, city and state (contract §50). Counted as the activation dashboard counts them. */
-  async spread(): Promise<HoodSpread> {
-    // People only: not closed, and not system accounts such as the Hood Team's.
-    const people = { purgedAt: null, deactivatedAt: null, provider: { $ne: "system" } };
+  async spread(everyone = false): Promise<HoodSpread & { audience: { everyone: boolean; left: { staff: number; test: number; demo: number } } }> {
+    // People only: not closed, and not system accounts such as the Hood Team's. Staff and test accounts are left out too (§59); demo Hoods always are.
+    const a = await this.audience.get(everyone);
+    const people = { purgedAt: null, deactivatedAt: null, provider: { $ne: "system" }, uid: { $nin: a.uids } };
     const [hoods, perHood, statuses, requests] = await Promise.all([
       // Open, real places: rows from before migration 002 have isActive instead of status.
       this.col("neighborhoods")
@@ -142,6 +147,7 @@ export class HoodSpreadService {
     const empty = open.filter((h) => h.neighbours === 0).sort((a, b) => a.city.localeCompare(b.city) || a.name.localeCompare(b.name));
 
     return {
+      audience: { everyone: a.everyone, left: a.left },
       hoods: {
         open: open.length,
         withNeighbours: open.length - empty.length,
@@ -188,8 +194,8 @@ export class HoodSpreadController {
 
   @Get()
   @ApiOperation({ summary: "Where neighbours are now: Hoods with and without neighbours, and the spread by Hood, city and state" })
-  get(): Promise<HoodSpread> {
-    return this.spread.spread();
+  get(@Query("everyone") everyone?: string) {
+    return this.spread.spread(everyone === "true");
   }
 }
 

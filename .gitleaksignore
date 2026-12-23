@@ -1,3 +1,12 @@
 # Findings checked and known not to be secrets. One fingerprint per line (gitleaks).
 # A made-up JWT ({"alg":"RS256"} / {"uid":"abc123"}, signature "signature-value"): a test that tokens are redacted from crash reports.
 3695635dd6c289c8b99a25eb4074cf2a2cd13922:apps/mobile/src/core/monitoring/__tests__/scrub.test.ts:jwt:4
+# Greeting keys such as "christmas-2026" in the Hoodmas greetings and their tests: names, not secrets.
+549fd6885a1613de48326ab3ffddfae1fa580044:apps/mobile/src/features/greetings/__tests__/greeting-layouts.test.tsx:generic-api-key:17
+af1717ed40d74a8949dcf12e413d94a26b1eec9e:apps/api/src/greetings/greeting-rules.ts:generic-api-key:176
+af1717ed40d74a8949dcf12e413d94a26b1eec9e:apps/api/src/greetings/greeting-rules.ts:generic-api-key:177
+af1717ed40d74a8949dcf12e413d94a26b1eec9e:apps/api/src/greetings/greeting-rules.ts:generic-api-key:178
+af1717ed40d74a8949dcf12e413d94a26b1eec9e:apps/api/src/greetings/greeting-rules.ts:generic-api-key:179
+af1717ed40d74a8949dcf12e413d94a26b1eec9e:apps/api/src/greetings/greeting-rules.ts:generic-api-key:180
+af1717ed40d74a8949dcf12e413d94a26b1eec9e:apps/api/test/greetings.e2e-spec.ts:generic-api-key:92
+af1717ed40d74a8949dcf12e413d94a26b1eec9e:apps/api/test/greetings.e2e-spec.ts:generic-api-key:101

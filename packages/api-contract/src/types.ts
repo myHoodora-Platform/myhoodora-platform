@@ -49,6 +49,8 @@ export interface ApiPost {
   mediaUrls: string[];
   /** width ÷ height of each `mediaUrls` entry, or null when the API doesn't know (a pasted link). Frames media before it loads. */
   mediaAspects?: (number | null)[];
+  /** The first link's card, unless the author removed it or the post has photos (contract §1, "Link preview cards"). */
+  linkPreview?: import("./links").LinkPreview;
   /** @deprecated always [] from the live API; use reactionTotal / myReaction. */
   likes: string[];
   isActive: boolean;
@@ -175,6 +177,8 @@ export interface CreatePostInput {
    * time instead of a second one (see lib/api/submission-id.ts).
    */
   clientId?: string;
+  /** false: the author removed the first link's preview card before posting. */
+  linkPreview?: boolean;
 }
 
 // ── People ──────────────────────────────────────────────────────────────────
@@ -193,6 +197,8 @@ export interface PublicProfile {
   kind?: AuthorKind;
   /** Hood Builder mascot and streak ring (contract §42). */
   badge?: import("./engagement").AvatarBadge;
+  /** Badges earned for good, newest first (contract §53). Missing from older APIs. */
+  achievements?: import("./achievements").Achievement[];
 }
 
 /**
@@ -583,6 +589,8 @@ export interface UserProfile {
   closure?: AccountClosure | null;
   /** The Terms and Privacy Policy versions they've agreed to (packages/api-contract/src/legal.ts). Missing: an older API. */
   legal?: { terms: string | null; privacy: string | null };
+  /** Badges they've earned, newest first (contract §53), as on their public profile. Missing: none yet, or an older API. */
+  achievements?: import("./achievements").Achievement[];
 }
 
 export type AccountClosure = { kind: "deactivated"; since: string } | { kind: "deleting"; since: string; deleteAt: string };

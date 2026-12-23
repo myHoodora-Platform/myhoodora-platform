@@ -80,3 +80,86 @@ export function rotationPick(dailyCodes: readonly string[], date: string, anchor
   const week = (((Math.floor(days / 7) % weeks) + weeks) % weeks);
   return ordered[week * 7 + weekdayIndex(date)] ?? null;
 }
+
+/** How a daily item has done so far (from the Performance report). */
+export interface DailyItemStat {
+  /** Lagos days it went out (a daily prompt goes to every open Hood on one day). */
+  days: number;
+  /** Average distinct neighbours who commented, per post. */
+  avgCommenters: number;
+}
+
+export interface PickOptions {
+  /** Not again within this many days (stale weekly formats lose people). */
+  avoidDays?: number;
+  /** Trust an item's average only after this many days out. */
+  minDays?: number;
+  /** Share of days that try a less-tested item instead of the best one. */
+  exploreShare?: number;
+}
+
+/** A number in [0, 1) from a date: the same date always gives the same number, on every server. */
+export function dateDraw(date: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < date.length; i++) {
+    h ^= date.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0) / 0x1_0000_0000;
+}
+
+/**
+ * Today's daily prompt, learning from what worked (docs/product/hood-content-engagement-guide.md).
+ * The candidates are the day's weekday slot (the same weeks-of-seven reading as rotationPick, so a
+ * Monday still gets a Monday theme). Anything used in the last `avoidDays` sits out. Most days the
+ * item with the best average of distinct commenters goes out; on about `exploreShare` of days (drawn
+ * from the date, so it's stable) the least-tried one does, so new items get a fair chance. With no
+ * history yet it simply goes round, least used first.
+ */
+export function performancePick(
+  dailyCodes: readonly string[],
+  date: string,
+  stats: ReadonlyMap<string, DailyItemStat>,
+  lastUsed: ReadonlyMap<string, string>,
+  { avoidDays = 42, minDays = 3, exploreShare = 0.2 }: PickOptions = {},
+): string | null {
+  const ordered = [...dailyCodes].sort();
+  const weeks = Math.floor(ordered.length / 7);
+  if (weeks === 0) return rotationPick(ordered, date);
+  const slot = weekdayIndex(date);
+  const candidates = Array.from({ length: weeks }, (_, k) => ordered[k * 7 + slot]!);
+  const age = (code: string) => {
+    const last = lastUsed.get(code);
+    return last ? Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${last}T00:00:00Z`)) / DAY_MS) : Infinity;
+  };
+  let fresh = candidates.filter((c) => age(c) >= avoidDays);
+  // Everything used recently (a small bank): the one rested longest.
+  if (!fresh.length) fresh = [...candidates].sort((a, b) => age(b) - age(a) || a.localeCompare(b)).slice(0, 1);
+
+  const proven = fresh.filter((c) => (stats.get(c)?.days ?? 0) >= minDays);
+  if (proven.length && dateDraw(date) >= exploreShare) {
+    return proven.reduce((best, c) => ((stats.get(c)?.avgCommenters ?? 0) > (stats.get(best)?.avgCommenters ?? 0) ? c : best));
+  }
+  // Explore: the least-tried, then the one rested longest.
+  return [...fresh].sort((a, b) => (stats.get(a)?.days ?? 0) - (stats.get(b)?.days ?? 0) || age(b) - age(a) || a.localeCompare(b))[0]!;
+}
+
+/**
+ * The next `count` days' picks, each one counting as used for the days after it, so the admin's
+ * "upcoming" calendar shows what will really go out. Chosen days are taken as given.
+ */
+export function upcomingPicks(
+  dailyCodes: readonly string[],
+  dates: readonly string[],
+  stats: ReadonlyMap<string, DailyItemStat>,
+  lastUsed: ReadonlyMap<string, string>,
+  chosen: Readonly<Record<string, string>> = {},
+  opts?: PickOptions,
+): (string | null)[] {
+  const used = new Map(lastUsed);
+  return dates.map((date) => {
+    const code = chosen[date] ?? performancePick(dailyCodes, date, stats, used, opts);
+    if (code) used.set(code, date);
+    return code;
+  });
+}
