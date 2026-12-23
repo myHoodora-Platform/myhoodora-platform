@@ -23,6 +23,8 @@ export interface AppConfig {
   appPrompts?: AppPrompts;
   /** Emails an admin has switched on (contract §58). Missing from older APIs: treat as off. */
   emails?: { digest: boolean };
+  /** The website's key for browser notifications (VAPID public key). Null or missing: the website doesn't offer them. */
+  webPushKey?: string | null;
 }
 
 /** Admin → Settings → Platform → App prompts. */

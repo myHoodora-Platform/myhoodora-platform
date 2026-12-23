@@ -79,6 +79,12 @@ export class PushService implements OnModuleInit {
     return (await this.devices.deleteMany({ uid }).exec()).deletedCount;
   }
 
+  /** Who of these has at least one phone or browser registered for push. */
+  async reachable(uids: string[]): Promise<Set<string>> {
+    if (!uids.length) return new Set();
+    return new Set((await this.devices.distinct("uid", { uid: { $in: uids } }).exec()) as string[]);
+  }
+
   /** Push to everyone listed, in the background. Never throws and never holds up the caller. */
   deliver(uids: string[], payload: PushPayload): void {
     if (!uids.length) return;

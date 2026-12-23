@@ -1,4 +1,5 @@
 import { Controller, Get } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { Public } from "../shared/auth/public.decorator";
 import { PlatformSettingsService } from "./platform-settings.service";
@@ -18,6 +19,8 @@ interface AppConfig {
   appPrompts: { banner: boolean; sheet: boolean; sheetEveryDays: number };
   /** Emails an admin has switched on (contract §58): settings offer the digest only while it's sent. */
   emails: { digest: boolean };
+  /** The website's key for browser notifications (VAPID public key); null while they're off. */
+  webPushKey: string | null;
 }
 
 /**
@@ -31,6 +34,7 @@ export class PlatformController {
     private readonly settings: PlatformSettingsService,
     private readonly seasons: SeasonsService,
     private readonly campaigns: CampaignsService,
+    private readonly config: ConfigService,
   ) {}
 
   @Get()
@@ -38,7 +42,7 @@ export class PlatformController {
   @ApiOperation({
     summary: "App settings set by admins",
     description:
-      "How many days before the app asks again someone who said no to usage analytics (0: never), and the AI Studio address when myHoodora AI links should go there (null: our own /ai page), and the latest and minimum app store versions per platform (storeUrl null: not in that store yet), and the festive season on now or starting within a day (null: none), and which optional emails are switched on (`emails.digest`).",
+      "How many days before the app asks again someone who said no to usage analytics (0: never), and the AI Studio address when myHoodora AI links should go there (null: our own /ai page), and the latest and minimum app store versions per platform (storeUrl null: not in that store yet), and the festive season on now or starting within a day (null: none), and which optional emails are switched on (`emails.digest`), and the public key browsers subscribe to notifications with (`webPushKey`, null: off).",
   })
   async get(): Promise<AppConfig> {
     const { analyticsReaskDays, hoodoraAi, appUpdates, appPrompts, digestOn } = await this.settings.get();
@@ -51,6 +55,8 @@ export class PlatformController {
       campaign: await this.campaigns.forApps(),
       appPrompts,
       emails: { digest: digestOn },
+      // Only the public half; usable only with both keys set on the server.
+      webPushKey: (this.config.get<string>("push.webPush.privateKey") && this.config.get<string>("push.webPush.publicKey")) || null,
     };
   }
 }

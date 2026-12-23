@@ -3,6 +3,7 @@ import type { CreateGroupInput, Group, GroupBoundary, GroupCategory, GroupJoinRe
 import type { LucideIcon } from "lucide-react-native";
 import { Briefcase, Building2, Globe, Heart, Home, Lock, MapPinned, Shield, Sparkles, Users } from "lucide-react-native";
 import { apiFetch } from "@/core/api/client";
+import { asked } from "@/core/push/ask-moment";
 import type { AccentName } from "@/shared/theme/accents";
 
 /** The web's labels and icons (apps/web/src/features/groups/constants.ts), with the app's accent colours. */
@@ -61,7 +62,7 @@ export function deleteGroup(user: User, id: string): Promise<void> {
 
 /** Open groups (or a valid invite) join at once; private ones become a request. */
 export function joinGroup(user: User, id: string, inviteToken?: string): Promise<{ membership: Group["membership"] }> {
-  return apiFetch(user, `/groups/${id}/join`, { method: "POST", json: inviteToken ? { inviteToken } : {} });
+  return apiFetch<{ membership: Group["membership"] }>(user, `/groups/${id}/join`, { method: "POST", json: inviteToken ? { inviteToken } : {} }).then(asked("group"));
 }
 
 /** Leave, or cancel a request. The last admin must hand over first (409). */

@@ -1,3 +1,4 @@
+import { askForNotifications } from "../push/web-push";
 import type { User } from "firebase/auth";
 import { apiFetch } from "./client";
 import { isLive } from "./config";
@@ -33,9 +34,10 @@ export async function setRsvp(
   status: RsvpStatus | null,
 ): Promise<EventRsvpSummary> {
   if (isLive("events.rsvp")) {
-    return status
-      ? apiFetch<EventRsvpSummary>(user, `/posts/${postId}/rsvp`, { method: "PUT", json: { status } })
-      : apiFetch<EventRsvpSummary>(user, `/posts/${postId}/rsvp`, { method: "DELETE" });
+    if (!status) return apiFetch<EventRsvpSummary>(user, `/posts/${postId}/rsvp`, { method: "DELETE" });
+    const summary = await apiFetch<EventRsvpSummary>(user, `/posts/${postId}/rsvp`, { method: "PUT", json: { status } });
+    askForNotifications("rsvp");
+    return summary;
   }
   const map = { ...load<Record<string, RsvpStatus>>(rsvpKey(user.uid), () => ({})) };
   if (status) map[postId] = status;

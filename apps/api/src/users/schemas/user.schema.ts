@@ -249,6 +249,10 @@ export class User {
   @Prop({ type: String })
   streakRemindedDay?: string;
 
+  /** The last "while you were away" push (contract §60): at most one a fortnight. */
+  @Prop({ type: Date, default: null })
+  awayNudgedAt?: Date | null;
+
   /** Lagos day of the last digest email (or the run that found nothing to send): at most one a day. */
   @Prop({ type: String })
   digestSentDay?: string;

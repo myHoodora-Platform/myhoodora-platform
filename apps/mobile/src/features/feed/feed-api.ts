@@ -6,6 +6,7 @@ import type { LinkPreview } from "@myhoodora/api-contract/links";
 import type { AlertCategory, AlertPlace, ApiPost, Comment, CommentSort, PostCategory, PostVisibility, ReactionType, ReportReason } from "@myhoodora/api-contract/types";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/core/api/client";
+import { asked } from "@/core/push/ask-moment";
 
 /** Page size the web uses, kept small for Nigerian mobile data (contract §0). */
 export const FEED_PAGE = 10;
@@ -183,11 +184,11 @@ export interface NewPost {
 
 /** `POST /posts` with the first-class fields (contract §1). */
 export function createPost(user: User, hoodId: string, post: NewPost): Promise<ApiPost> {
-  return apiFetch<ApiPost>(user, "/posts", { method: "POST", json: { neighborhoodId: hoodId, ...post } });
+  return apiFetch<ApiPost>(user, "/posts", { method: "POST", json: { neighborhoodId: hoodId, ...post } }).then(asked("post"));
 }
 
 export function addComment(user: User, postId: string, content: string, extra: { parentId?: string; clientId?: string } = {}): Promise<Comment> {
-  return apiFetch<Comment>(user, `/posts/${postId}/comments`, { method: "POST", json: { content, ...extra } });
+  return apiFetch<Comment>(user, `/posts/${postId}/comments`, { method: "POST", json: { content, ...extra } }).then(asked("comment"));
 }
 
 /** Comments per page in the sheet. */

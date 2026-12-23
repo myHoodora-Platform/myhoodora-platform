@@ -90,3 +90,33 @@ export function rankDigestPosts<T extends DigestPostRow>(rows: T[], viewer: { ui
 export function digestIsEmpty(d: { posts: unknown[]; events: unknown[]; freeItems: unknown[]; activity: unknown[] }): boolean {
   return !d.posts.length && !d.events.length && !d.freeItems.length && !d.activity.length;
 }
+
+// ── While you were away (contract §60) ───────────────────────────────────────
+
+/** Someone counts as away after a week without opening myHoodora. */
+export const AWAY_AFTER_MS = 7 * 24 * HOUR;
+/** And hears from us about it at most once a fortnight. */
+export const AWAY_EVERY_MS = 14 * 24 * HOUR;
+/** Late morning to early evening in Lagos: a nudge, not an interruption. */
+export const AWAY_FROM_HOUR = 10;
+export const AWAY_UNTIL_HOUR = 19;
+
+export function inAwayWindow(now: Date): boolean {
+  const hour = lagosHour(now);
+  return hour >= AWAY_FROM_HOUR && hour < AWAY_UNTIL_HOUR;
+}
+
+/** Away for a week, and not nudged in the last two. `seenAt` is the last time they used myHoodora (or joined). */
+export function awayDue(p: { seenAt?: Date | null; nudgedAt?: Date | null; now: Date }): boolean {
+  if (!p.seenAt || p.now.getTime() - p.seenAt.getTime() < AWAY_AFTER_MS) return false;
+  return !p.nudgedAt || p.now.getTime() - p.nudgedAt.getTime() >= AWAY_EVERY_MS;
+}
+
+/** The words, only ever about real news: nothing new, no nudge (the caller checks `posts > 0`). */
+export function awayMessage(posts: number, hood: string): { title: string; body: string } {
+  const count = posts > 50 ? "50+" : String(posts);
+  return {
+    title: "Your neighbours have been busy",
+    body: `${count} new ${posts === 1 ? "post" : "posts"} in ${hood} since you last visited. Come and see what's happening on your street.`,
+  };
+}

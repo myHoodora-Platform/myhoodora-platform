@@ -1,6 +1,7 @@
 import type { User } from "@firebase/auth";
 import type { Conversation, ForwardResult, Listing, Message, MuteLength, PinLength } from "@myhoodora/api-contract/types";
 import { apiFetch } from "@/core/api/client";
+import { asked } from "@/core/push/ask-moment";
 
 export const chatKeys = {
   all: ["conversations"] as const,
@@ -101,7 +102,7 @@ export function sendTyping(user: User, id: string): Promise<void> {
 
 /** Text, photos (up to 4, uploaded for messages), or both. */
 export function sendMessage(user: User, id: string, body: string, photos: string[] = [], replyTo?: string): Promise<Message> {
-  return apiFetch<Message>(user, `/conversations/${id}/messages`, { method: "POST", json: { body, ...(photos.length && { photos }), ...(replyTo && { replyTo }) } });
+  return apiFetch<Message>(user, `/conversations/${id}/messages`, { method: "POST", json: { body, ...(photos.length && { photos }), ...(replyTo && { replyTo }) } }).then(asked("message"));
 }
 
 /** One emoji per person; `null` takes yours back (contract §5). */

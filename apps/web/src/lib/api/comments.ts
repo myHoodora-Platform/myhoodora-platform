@@ -1,3 +1,4 @@
+import { askForNotifications } from "../push/web-push";
 import type { User } from "firebase/auth";
 import { apiFetch } from "./client";
 import { isLive } from "./config";
@@ -32,7 +33,9 @@ export async function listComments(user: User, postId: string): Promise<Comment[
 /** live: POST /posts/:id/comments { content } */
 export async function addComment(user: User, postId: string, content: string): Promise<Comment> {
   if (isLive("comments")) {
-    return apiFetch<Comment>(user, `/posts/${postId}/comments`, { method: "POST", json: { content } });
+    const comment = await apiFetch<Comment>(user, `/posts/${postId}/comments`, { method: "POST", json: { content } });
+    askForNotifications("comment");
+    return comment;
   }
   await latency();
   const comment: Comment = {

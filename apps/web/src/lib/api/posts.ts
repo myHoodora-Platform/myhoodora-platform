@@ -1,3 +1,4 @@
+import { askForNotifications } from "../push/web-push";
 import type { User } from "firebase/auth";
 import { apiFetch, withRetry } from "./client";
 import { isLive } from "./config";
@@ -133,6 +134,7 @@ export async function createPost(
   };
   if (isLive("posts.create")) {
     const doc = await apiFetch<ApiPost>(user, "/posts", { method: "POST", json: payload });
+    askForNotifications("post");
     return hydratePost(doc, user.uid);
   }
   await latency();

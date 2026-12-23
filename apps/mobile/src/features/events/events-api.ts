@@ -1,11 +1,12 @@
 import type { User } from "@firebase/auth";
 import type { EventRsvpSummary, RsvpStatus } from "@myhoodora/api-contract/types";
 import { apiFetch } from "@/core/api/client";
+import { asked } from "@/core/push/ask-moment";
 
 /** Contract §7: Going or Interested, or neither (`null`). 409 once the event has ended. */
 export function setRsvp(user: User, postId: string, status: RsvpStatus | null): Promise<EventRsvpSummary> {
   return status
-    ? apiFetch<EventRsvpSummary>(user, `/posts/${postId}/rsvp`, { method: "PUT", json: { status } })
+    ? apiFetch<EventRsvpSummary>(user, `/posts/${postId}/rsvp`, { method: "PUT", json: { status } }).then(asked("rsvp"))
     : apiFetch<EventRsvpSummary>(user, `/posts/${postId}/rsvp`, { method: "DELETE" });
 }
 
