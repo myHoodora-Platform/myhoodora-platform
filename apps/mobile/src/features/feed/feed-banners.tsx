@@ -3,7 +3,7 @@ import { MailCheck, X } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useAuth, useSignedInUser } from "@/core/auth/auth-provider";
-import { PushPrompt } from "@/features/notifications";
+import { PushPrompt, WelcomeBack } from "@/features/notifications";
 import { useTheme } from "@/shared/theme/theme";
 import { Button } from "@/shared/ui/button";
 import { Text } from "@/shared/ui/text";
@@ -52,7 +52,8 @@ function EmailBanner({ onDismiss }: { onDismiss: () => void }) {
 }
 
 /**
- * At most one prompt above the feed, most useful first: confirming the email, then notifications.
+ * At most one prompt above the feed, most useful first: confirming the email, then what they missed
+ * while away (after three days or more), then notifications.
  * Stacking them would bury the feed under things to dismiss. (A newcomer's welcome is the guided
  * tour now: features/tour.)
  */
@@ -70,7 +71,7 @@ export function FeedBanner() {
       />
     );
   }
-  return <PushPrompt />;
+  return <WelcomeBack otherwise={<PushPrompt />} />;
 }
 
 const styles = StyleSheet.create({

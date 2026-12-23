@@ -1,34 +1,39 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { afterAsking, NO_ASKS, shouldAsk, type AskState } from "@myhoodora/api-contract/push";
 import { useEffect, useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 import { useSignedInUser } from "@/core/auth/auth-provider";
 import { reportError } from "@/core/monitoring/monitoring";
+import { readAskState, saveAskState } from "@/core/push/ask-moment";
 import { pushPermission, registerPush, requestPushPermission, type PushPermission } from "@/core/push/push";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/layout";
 import { Text } from "@/shared/ui/text";
 
-const DISMISSED_KEY = "push.prompt.dismissed";
-
 /**
- * Asks for notifications in context, once, before the system prompt (which iOS only ever shows once).
- * "Not now" is remembered on this phone; the More screen always offers it again.
+ * The feed's card, for someone never asked on this phone. After that, notifications are asked for at
+ * good moments instead (notification-ask.tsx), and "Not now" here counts as one of those asks. The
+ * More screen always offers it again.
  */
 export function PushPrompt() {
   const user = useSignedInUser();
   const [permission, setPermission] = useState<PushPermission | null>(null);
-  const [dismissed, setDismissed] = useState(true);
+  const [state, setState] = useState<AskState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
 
   useEffect(() => {
-    void pushPermission().then(setPermission);
-    void AsyncStorage.getItem(DISMISSED_KEY).then((v) => setDismissed(v === "1"));
+    void Promise.all([pushPermission(), readAskState()]).then(([p, s]) => {
+      setPermission(p);
+      setState(s);
+      setShow(s.asks === 0 && shouldAsk(p, s, Date.now()));
+    });
   }, []);
 
-  if (dismissed || permission !== "undetermined") return null;
+  if (!permission || !state || !show) return null;
 
   const enable = async () => {
     setBusy(true);
+    void saveAskState(afterAsking(state, Date.now()));
     try {
       const result = await requestPushPermission();
       setPermission(result);
@@ -37,12 +42,15 @@ export function PushPrompt() {
       reportError(err, "push-enable");
     } finally {
       setBusy(false);
+      setShow(false);
     }
   };
 
   const notNow = () => {
-    setDismissed(true);
-    void AsyncStorage.setItem(DISMISSED_KEY, "1");
+    const next = afterAsking(state ?? NO_ASKS, Date.now());
+    setState(next);
+    setShow(false);
+    void saveAskState(next);
   };
 
   return (

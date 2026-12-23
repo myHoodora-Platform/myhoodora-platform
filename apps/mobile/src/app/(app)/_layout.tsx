@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 import { PromptHost } from "@/features/feedback/prompt-host";
 import { GreetingPopup } from "@/features/greetings/greeting-popup";
+import { NotificationAskHost } from "@/features/notifications";
 import { SeasonOverlay } from "@/features/season/season-overlay";
 import { useLiveUpdates } from "@/features/live/use-live-updates";
 import { TourProvider } from "@/features/tour/tour-provider";
@@ -33,6 +34,8 @@ export default function AppLayout() {
     <GreetingPopup />
     {/* Christmas lights, sparkles or fireworks during a festive season (features/season); never blocks a tap. */}
     <SeasonOverlay />
+    {/* "Turn on notifications?" right after a post, comment, message, RSVP or group join (features/notifications). */}
+    <NotificationAskHost />
     </TourProvider>
   );
 }
