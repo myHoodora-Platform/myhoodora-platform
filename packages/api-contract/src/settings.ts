@@ -1,6 +1,6 @@
 /** Settings shared by the web and the app (contract §10). The API keeps its own copy with the merge rules. */
 
-export type NotificationCategory = "urgent_alerts" | "alerts" | "comments" | "messages" | "events" | "for_sale" | "groups" | "streaks";
+export type NotificationCategory = "urgent_alerts" | "alerts" | "comments" | "messages" | "events" | "for_sale" | "groups" | "streaks" | "away";
 
 export interface ChannelPrefs {
   push: boolean;
@@ -30,6 +30,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     for_sale: { push: false, email: false },
     groups: { push: true, email: false },
     streaks: { push: true, email: false },
+    away: { push: true, email: false },
   },
   digest: "daily",
   privacy: { profileVisibility: "neighbourhood", messaging: "neighbourhood", showNeighbourSince: true },
@@ -49,6 +50,7 @@ export const NOTIFICATION_CATEGORIES: { id: NotificationCategory; label: string;
   { id: "for_sale", label: "For Sale & Free", description: "Something free in your Hood, one a day at most", email: false },
   { id: "groups", label: "Groups", description: "Activity in groups you've joined", email: false },
   { id: "streaks", label: "Streak reminders", description: "One nudge at 6 pm if your streak of 3+ days would break today", email: false },
+  { id: "away", label: "While you were away", description: "If you haven't opened myHoodora for a week and there's news in your Hood. At most once every two weeks.", email: false },
 ];
 
 /** The neighbourhood digest email is built (contract §58). Whether it is being sent is an admin switch: `emails.digest` in app config. */
