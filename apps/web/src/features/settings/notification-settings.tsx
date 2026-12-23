@@ -44,7 +44,7 @@ export function NotificationSettings() {
   return (
     <div className="space-y-4">
       <PreviewNotice endpoint="settings" />
-      <SettingsSection title="Push notifications" description="Sent to the myHoodora app on your phone. Changes save automatically.">
+      <SettingsSection title="Push notifications" description="Sent to the myHoodora app on your phone, and to any browser where you turned them on. Changes save automatically.">
         {NOTIFICATION_CATEGORIES.map((c) => (
           <Row key={c.id} label={c.label} description={c.description}>
             {c.pushLocked ? (
