@@ -32,6 +32,10 @@ In production the API refuses to start if a **Required** variable is missing (`v
 | `STORAGE_DIRECT_UPLOADS` | no (default off) | `true` lets browsers upload videos straight to storage |
 | `PUSH_PROVIDER` | no (default `expo`) | Push to the mobile app (contract §30). `expo` sends through Expo's push service; `log` only records (tests) |
 | `EXPO_ACCESS_TOKEN` | only with Expo's "enhanced push security" | Lets the API send pushes for the Expo project. Secret |
+| `WEB_PUSH_PUBLIC_KEY` | for browser notifications | VAPID public key (contract §60). With the private key, the website can receive pushes; without either, it never asks. Make both once with `npx web-push generate-vapid-keys` |
+| `WEB_PUSH_PRIVATE_KEY` | for browser notifications | VAPID private key, paired with the public key. Secret. Changing the pair cuts off every browser already subscribed |
+| `WEB_PUSH_SUBJECT` | no (default `mailto:hello@myhoodora.com`) | Who browser push services contact about our pushes |
+| `AWAY_NUDGES_ENABLED` | no (default on) | `false` stops the "while you were away" push (contract §60) |
 | `SUPPORT_WELCOME` | no (default on) | `off` stops the team's welcome message to new neighbours (contract §18) |
 | `SUPPORT_WELCOME_DELAY_MINUTES` | no (default `3`) | Minutes after someone first finishes onboarding before the welcome is sent, so it can also arrive as a push (0 to 1440) |
 | `REDIS_URL` | recommended with more than one instance | Live updates across instances. Without it: MongoDB change streams, then in-memory |

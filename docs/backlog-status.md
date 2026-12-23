@@ -135,8 +135,15 @@ Not done yet, on purpose: a new privacy version asks every member to accept it a
 
 - [ ] **Our own analytics** (contract §59): actions (posted, reacted, messaged, searched…) recorded for everyone as part of running the service, tagged with the person's "Help improve myHoodora" answer; screens and time on them only after a yes; every yes and no logged (who, when, platform, policy, where); linked to the account; kept 13 months; deleted with the account; staff see counts, and owner and admins can see one person's timeline and who said no, with every look audited.
 - [ ] **Activity emails and the digest** (contract §58).
+- [ ] **Browser notifications and the "while you were away" push** (contract §60): a browser's push address is stored with the account and sent through the browser maker's push service (Google, Mozilla, Apple, Microsoft); the away push uses when someone was last seen.
 - [ ] **Feature flags and experiments**, if used on people (which version someone sees is recorded with their account).
 - [ ] Raise `ANALYTICS_POLICY_VERSION` with it, so everyone is asked "Help improve myHoodora?" again under the new wording.
+
+## Notification reach (23 December 2026, contract §60)
+
+- [ ] **Render:** add `WEB_PUSH_PUBLIC_KEY` and `WEB_PUSH_PRIVATE_KEY` (generated once; keep the pair, a new pair cuts off subscribed browsers). Until then the website never asks.
+- [ ] After deploy, check in real Chrome: allow notifications on www.myhoodora.com, send a test broadcast to yourself, tap it. (Playwright's Chromium has no push service, so this can't be automated.)
+- [ ] Watch Admin → Insights for `away_nudge` opens in the first week.
 
 ## Known issues left open
 
