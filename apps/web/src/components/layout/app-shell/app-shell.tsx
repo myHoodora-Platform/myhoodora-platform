@@ -12,6 +12,7 @@ import { ComposerProvider } from "@/features/feed/composer-context";
 import { hasSkippedOnboarding } from "@/features/onboarding/draft";
 import { FirstRunTour } from "@/features/tour/first-run-tour";
 import { GreetingPopup } from "@/features/greetings/greeting-popup";
+import { NotificationAskHost } from "@/features/notifications/notification-ask";
 import { SeasonLayer } from "@/features/season/season-layer";
 import { useSeason } from "@/features/season/use-season";
 import { cn } from "@myhoodora/ui/utils";
@@ -195,6 +196,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <FirstRunTour />
           <SeasonLayer />
           <GreetingPopup />
+          <NotificationAskHost />
           <BetterInAppSheet />
         </div>
       </ComposerProvider>

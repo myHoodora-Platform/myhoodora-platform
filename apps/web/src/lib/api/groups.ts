@@ -1,3 +1,4 @@
+import { askForNotifications } from "../push/web-push";
 import type { User } from "firebase/auth";
 import { ApiError, apiFetch } from "./client";
 import { isLive } from "./config";
@@ -177,6 +178,7 @@ export async function joinGroup(user: User, group: Group, inviteToken?: string):
       method: "POST",
       json: { inviteToken },
     });
+    askForNotifications("group");
     return res.membership;
   }
   await latency();

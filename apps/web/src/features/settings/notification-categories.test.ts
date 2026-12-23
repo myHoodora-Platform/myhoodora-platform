@@ -16,4 +16,8 @@ describe("notification settings list only what's real", () => {
     const row = NOTIFICATION_CATEGORIES.find((c) => c.id === "for_sale");
     expect(row).toMatchObject({ label: "For Sale & Free", email: false });
   });
+
+  it("lists While you were away for its push only", () => {
+    expect(NOTIFICATION_CATEGORIES.find((c) => c.id === "away")).toMatchObject({ label: "While you were away", email: false });
+  });
 });

@@ -1,3 +1,4 @@
+import { askForNotifications } from "../push/web-push";
 import type { User } from "firebase/auth";
 import { apiFetch } from "./client";
 import { isLive } from "./config";
@@ -106,7 +107,9 @@ export async function sendTyping(user: User, conversationId: string): Promise<vo
 
 export async function sendMessage(user: User, conversationId: string, body: string, replyTo?: string): Promise<Message> {
   if (isLive("chat")) {
-    return apiFetch<Message>(user, `/conversations/${conversationId}/messages`, { method: "POST", json: { body, ...(replyTo && { replyTo }) } });
+    const message = await apiFetch<Message>(user, `/conversations/${conversationId}/messages`, { method: "POST", json: { body, ...(replyTo && { replyTo }) } });
+    askForNotifications("message");
+    return message;
   }
   await latency(200);
   const s = state(user.uid);

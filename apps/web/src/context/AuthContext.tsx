@@ -42,6 +42,7 @@ import { noteTourEligibility } from "@/features/tour/storage";
 import { clearMemoryCaches } from "@/lib/memory-cache";
 import { clearServerSession, syncServerSession } from "@/lib/auth/session-sync";
 import { isSessionOnlyPath } from "@/lib/routes";
+import { unregisterBrowserPush } from "@/lib/push/web-push";
 
 export type { ProfileStatus, UserProfile } from "@/lib/auth/profile";
 
@@ -358,6 +359,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Signs out this browser only: their phone and other browsers stay signed
   // in. (Ending every session is the API's POST /auth/logout-everywhere.)
   const logout = async () => {
+    // A shared computer shouldn't keep getting this person's notifications. Never holds up signing out.
+    if (user) await Promise.race([unregisterBrowserPush(user).catch(() => undefined), new Promise((r) => setTimeout(r, 3000))]);
     await logoutUser();
     // Don't leave this neighbourhood's cached posts on a shared device.
     clearFeedCaches();
