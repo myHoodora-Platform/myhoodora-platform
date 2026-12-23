@@ -1,4 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, HttpStatus, Injectable, Logger, Module, NotFoundException, Param, Patch, Post, Query, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { changeNote } from "../audit/domain/audit-notes";
 import { ConfigService } from "@nestjs/config";
 import { InjectConnection, InjectModel, MongooseModule, Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { ApiBearerAuth, ApiNoContentResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
@@ -385,7 +386,7 @@ export class GreetingsService implements OnModuleInit, OnModuleDestroy {
     // Its name goes on the push, so it's whoever last switched it on.
     await this.greetings.updateOne({ key }, { $set: { ...set, ...(dto.enabled && { by: { uid: actor.uid, name: actor.displayName } }) }, ...(unset.length && { $unset: Object.fromEntries(unset.map((k) => [k, ""])) }) }).exec();
     this.cache = null;
-    await this.audit.record(actor, dto.enabled === true && !now.enabled ? "greeting_on" : dto.enabled === false && now.enabled ? "greeting_off" : "greeting_update", { type: "greeting", id: key, label: now.label }, { note: Object.keys(dto).join(", ") });
+    await this.audit.record(actor, dto.enabled === true && !now.enabled ? "greeting_on" : dto.enabled === false && now.enabled ? "greeting_off" : "greeting_update", { type: "greeting", id: key, label: now.label }, { note: changeNote({ ...dto }, now) });
     return this.list();
   }
 

@@ -177,6 +177,10 @@ describe("Festive rewards", () => {
     await admin().settings({ dailyBudgetNaira: 1000 }).expect(200);
     expect((await play("bola").expect(200)).body.play.outcome.key).toBe("badge_credit");
     expect((await admin().get()).live).toMatchObject({ budgetUsedNaira: 1000 });
+    // The activity log says what changed in plain words, with the new values.
+    const log = (await t.http.get("/api/admin/audit").set(t.auth("boss")).expect(200)).body.items as { action: string; note?: string }[];
+    expect(log.find((e) => e.action === "rewards_settings")?.note).toBe("Daily budget ₦1,000");
+    expect(log.find((e) => e.action === "rewards_outcome")?.note).toBe("Daily cap: no limit");
     // A person's lifetime cap.
     await freshDay();
     await admin().settings({ dailyBudgetNaira: 10_000_000, lifetimeCapNaira: 500 }).expect(200);

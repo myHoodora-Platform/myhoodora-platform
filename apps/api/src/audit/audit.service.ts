@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { readableAuditNote, SETTINGS_ACTIONS } from "./domain/audit-notes";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, type ClientSession, type QueryFilter } from "mongoose";
 import type { Viewer } from "../shared/auth/viewer";
@@ -72,5 +73,5 @@ export class AuditService {
 }
 
 function toRecord(e: AuditEvent & { _id: unknown }): AuditRecord {
-  return { id: String(e._id), at: (e.at ?? new Date()).toISOString(), actor: e.actor, action: e.action, target: e.target, reason: e.reason, note: e.note };
+  return { id: String(e._id), at: (e.at ?? new Date()).toISOString(), actor: e.actor, action: e.action, target: e.target, reason: e.reason, note: e.note && SETTINGS_ACTIONS.has(e.action) ? readableAuditNote(e.note) : e.note };
 }

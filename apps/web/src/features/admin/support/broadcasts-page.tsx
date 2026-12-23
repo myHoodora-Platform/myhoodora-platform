@@ -461,7 +461,7 @@ function Results({ b }: { b: Broadcast }) {
         <li className="flex items-center gap-1.5">
           <Bell className="size-3.5 shrink-0" aria-hidden />
           {Date.now() - Date.parse(b.sentAt) < KEPT_MS ? `${n(b.read ?? 0)} opened it in the app` : "Too old to count: notifications are kept for 90 days"}
-          {b.push && b.push.devices > 0 && ` · push to ${n(b.push.devices)} ${b.push.devices === 1 ? "phone" : "phones"}, ${n(b.push.opened)} tapped`}
+          {b.push && b.push.devices > 0 && ` · push to ${n(b.push.devices)} ${b.push.devices === 1 ? "phone or browser" : "phones and browsers"}, ${n(b.push.opened)} tapped`}
         </li>
       )}
       {m && (
