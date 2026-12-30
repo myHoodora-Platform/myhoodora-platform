@@ -137,6 +137,52 @@ describe("Hood Team: content bank, official posts, pins, activation and daily pr
     expect(res).toMatchObject({ scheduled: 0, needsLocalDetails: [{ code: "I01", cities: ["Lagos"] }] });
   });
 
+  it("events: one form, many Hoods, with photos; listed as one with RSVPs; taken down everywhere at once", async () => {
+    const compose = (body: object, uid = "boss") => t.http.post("/api/admin/hood-content/compose").set(t.auth(uid, { emailVerified: true })).send(body);
+    const list = async (when = "upcoming") => (await t.http.get(`/api/admin/hood-content/events?when=${when}`).set(admin()).expect(200)).body as { batchId: string; going: number; interested: number; mediaUrls: string[]; hoods: { hoodId: string; status: string; postId: string | null }[] }[];
+    const photo = "https://res.cloudinary.com/d/image/upload/v1/p/fair.jpg";
+    const eventDate = new Date(Date.now() + 5 * 86_400_000).toISOString();
+    const event = { category: "event", message: "New year fair\n\nCome and meet {hood}.", eventDate, eventLocation: "{hood} hall", mediaUrls: [photo] };
+
+    await compose({ ...event, allHoods: true }, "mod1").expect(403);
+    await compose({ ...event, allHoods: true, eventDate: new Date(Date.now() - 86_400_000).toISOString() }).expect(400);
+    await compose({ ...event, allHoods: true, runAt: new Date(Date.now() + 6 * 86_400_000).toISOString() }).expect(400);
+    await compose({ ...event, allHoods: true, mediaUrls: ["http://plain.test/a.jpg"] }).expect(400);
+
+    const res = (await compose({ ...event, allHoods: true }).expect(201)).body as { batchId: string; scheduled: number };
+    expect(res.scheduled).toBe(4);
+    await drain();
+    const posts = await t.model<{ _id: unknown; neighborhoodId: string; eventLocation: string; mediaUrls: string[]; multiHood?: boolean }>("FeedPost").find({ message: { $regex: "^New year fair" } }).lean().exec();
+    expect(posts).toHaveLength(4);
+    expect(posts.every((p) => p.multiHood && p.mediaUrls[0] === photo)).toBe(true);
+    const inYaba = posts.find((p) => p.neighborhoodId === yaba)!;
+    expect(inYaba.eventLocation).toBe("Yaba hall");
+    // Each Hood shows its own copy only, never the neighbours' copies as well.
+    expect((await feedPage("tunde", yaba)).items.filter((i) => i.data.message?.startsWith("New year fair"))).toHaveLength(1);
+
+    await t.model("Rsvp").create([{ postId: String(inYaba._id), uid: "tunde", status: "going" }, { postId: String(posts.find((p) => p.neighborhoodId === lekki)!._id), uid: "ada", status: "interested" }]);
+    const row = (await list()).find((e) => e.batchId === res.batchId)!;
+    expect(row).toMatchObject({ going: 1, interested: 1, mediaUrls: [photo] });
+    expect(row.hoods.map((h) => h.status)).toEqual(["published", "published", "published", "published"]);
+    expect((await list("past")).some((e) => e.batchId === res.batchId)).toBe(false);
+
+    const takeDown = (uid: string) => t.http.post(`/api/admin/hood-content/events/${res.batchId}/take-down`).set(t.auth(uid, { emailVerified: true })).send({ reason: "Cancelled" });
+    await takeDown("mod1").expect(403);
+    expect((await takeDown("boss").expect(200)).body).toEqual({ cancelled: 0, removed: 4 });
+    expect((await feedPage("tunde", yaba)).items.some((i) => i.data.message?.startsWith("New year fair"))).toBe(false);
+    expect((await list()).find((e) => e.batchId === res.batchId)!.hoods.every((h) => h.status === "cancelled" && h.postId === null)).toBe(true);
+
+    // Tunde was going, so he's told; Ada was only interested.
+    await drain();
+    const told = await t.model<{ uid: string; title: string; href: string }>("Notification").find({ kind: "event_taken_down" }).lean().exec();
+    expect(told).toEqual([expect.objectContaining({ uid: "tunde", title: "Cancelled: New year fair", href: "/events" })]);
+
+    // One Hood, later: taking it down stops it before it goes out.
+    const later = (await compose({ ...event, hoodIds: [yaba], runAt: new Date(Date.now() + 86_400_000).toISOString() }).expect(201)).body as { batchId: string };
+    expect((await t.http.post(`/api/admin/hood-content/events/${later.batchId}/take-down`).set(admin()).send({ reason: "Wrong details" }).expect(200)).body).toEqual({ cancelled: 1, removed: 0 });
+    await t.http.post("/api/admin/hood-content/events/nope/take-down").set(admin()).send({ reason: "Cancelled" }).expect(404);
+  });
+
   it("activation: quiet Hoods get the ten-day plan once; busy Hoods are left alone; city versions fill local details", async () => {
     const i06 = (await t.http.get("/api/admin/hood-content/items?q=I06").set(admin()).expect(200)).body[0] as { _id: string };
     await t.http

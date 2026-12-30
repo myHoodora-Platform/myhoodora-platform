@@ -116,6 +116,9 @@ export class FeedPost {
   /** "team": posted by the official Hood Team account. Absent for neighbours' posts. */
   @Prop({ type: String, enum: ["team"] }) source?: "team";
 
+  /** A Hood Team event sent to several Hoods at once: left out of "from nearby", where it would show once per Hood. */
+  @Prop() multiHood?: boolean;
+
   /** The content bank item it came from (Hood Team posts), for reports on which items work. */
   @Prop() contentItemId?: string;
 

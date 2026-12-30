@@ -9,6 +9,9 @@ export const EVENT_LENGTH_MS = 3 * HOUR;
 export const EVENT_START_GRACE_MS = 1 * HOUR;
 export const EVENT_MAX_AHEAD_MS = 366 * 24 * HOUR;
 
+/** Queued when an event is removed before it ends: { postId, cancelled }. */
+export const EVENT_TAKEN_DOWN_JOB = "events.taken-down";
+
 export const eventEndsAt = (start: Date) => new Date(start.getTime() + EVENT_LENGTH_MS);
 export const hasEnded = (start: Date | undefined, now = new Date()) => !!start && now.getTime() >= eventEndsAt(start).getTime();
 

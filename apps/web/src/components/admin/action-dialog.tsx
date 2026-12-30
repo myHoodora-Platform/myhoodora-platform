@@ -21,6 +21,8 @@ export interface ActionDialogProps {
   destructive?: boolean;
   /** Extra fields (duration, Hood picker, message to the neighbour…). */
   children?: React.ReactNode;
+  /** false: no staff note, for actions that record none. */
+  showNote?: boolean;
   /** For extra fields that need room, such as a map. */
   wide?: boolean;
   /** Disable confirm until extra fields are valid. */
@@ -42,6 +44,7 @@ export function ActionDialog({
   confirmLabel,
   destructive,
   children,
+  showNote = true,
   wide,
   ready = true,
   onConfirm,
@@ -108,12 +111,14 @@ export function ActionDialog({
             </fieldset>
           )}
           {children}
-          <label className="block space-y-1.5">
-            <span className="text-sm font-semibold">
-              Internal note <span className="font-normal text-muted-foreground">(optional, staff only)</span>
-            </span>
-            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={500} className={fieldInputClass} placeholder="Context for other moderators" />
-          </label>
+          {showNote && (
+            <label className="block space-y-1.5">
+              <span className="text-sm font-semibold">
+                Internal note <span className="font-normal text-muted-foreground">(optional, staff only)</span>
+              </span>
+              <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={500} className={fieldInputClass} placeholder="Context for other moderators" />
+            </label>
+          )}
           {error && (
             <p role="alert" className="flex items-start gap-2 rounded-xl bg-danger-soft p-3 text-sm">
               <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden /> {error}

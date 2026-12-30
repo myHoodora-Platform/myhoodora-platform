@@ -11,15 +11,16 @@ const q = <T>(value: T) => ({ select: () => q(value), lean: () => q(value), exec
 
 /** In-memory stand-ins whose updateOne honours `{ field: { $ne: kind } }` + `$addToSet`, like Mongo. */
 function world(eventStart: Date, rsvps: { uid: string; status: "going" | "interested"; updatedAt?: Date }[], members: string[]) {
-  const post = { _id: new Types.ObjectId(), authorUid: "host", neighborhoodId: "hood-1", message: "Road 12 clean-up. Gloves provided.", content: "", eventDate: eventStart, eventLocation: "Road 12 park", hostNotices: [] as string[] };
+  const post = { _id: new Types.ObjectId(), authorUid: "host", neighborhoodId: "hood-1", message: "Road 12 clean-up. Gloves provided.", content: "", eventDate: eventStart, eventLocation: "Road 12 park", hostNotices: [] as string[], category: "event", isActive: true, removedAt: null as Date | null };
   const rows = rsvps.map((r) => ({ _id: new Types.ObjectId(), remindersSent: [] as string[], updatedAt: at(-24), ...r }));
   const addOnce = (list: string[], kind: string) => (list.includes(kind) ? 0 : (list.push(kind), 1));
   const posts = {
     find: () => q([post]),
+    findOne: () => q(post),
     updateOne: (f: { _id: Types.ObjectId; hostNotices: { $ne: string } }) => ({ exec: async () => ({ modifiedCount: addOnce(post.hostNotices, f.hostNotices.$ne) }) }),
   };
   const rsvpModel = {
-    find: () => q(rows.map((r) => ({ ...r, remindersSent: [...r.remindersSent] }))),
+    find: (f: { status?: string }) => q(rows.filter((r) => !f.status || r.status === f.status).map((r) => ({ ...r, remindersSent: [...r.remindersSent] }))),
     updateOne: (f: { _id: Types.ObjectId; remindersSent: { $ne: string } }) => ({
       exec: async () => ({ modifiedCount: addOnce(rows.find((r) => r._id.equals(f._id))!.remindersSent, f.remindersSent.$ne) }),
     }),
@@ -29,9 +30,10 @@ function world(eventStart: Date, rsvps: { uid: string; status: "going" | "intere
     findOne: () => q({ displayName: "Adaeze" }),
   };
   const notify = jest.fn(async (_input: unknown) => 1);
+  const retire = jest.fn(async () => undefined);
   const config = { get: (k: string) => (k === "appUrl" ? "https://myhoodora.test" : true) } as unknown as ConfigService;
-  const make = () => new EventRemindersService(posts as never, rsvpModel as never, users as never, { notify } as never, config);
-  return { post, rows, notify, make };
+  const make = () => new EventRemindersService(posts as never, rsvpModel as never, users as never, { notify, retire } as never, config, { register: () => undefined } as never);
+  return { post, rows, notify, retire, make };
 }
 
 describe("EventRemindersService", () => {
@@ -76,6 +78,27 @@ describe("EventRemindersService", () => {
     const titles = w.notify.mock.calls.map(([i]) => (i as { title: string }).title);
     expect(titles).toEqual(["How did Road 12 clean-up go?", "Hope you enjoyed Road 12 clean-up"]);
     expect(w.notify.mock.calls.every(([i]) => (i as { kind: string }).kind === "event_followup")).toBe(true);
+  });
+
+  it("taken down: everyone going is told once, not people who were only interested", async () => {
+    const w = world(at(30), [{ uid: "ada", status: "going" }, { uid: "moved", status: "going" }, { uid: "tunde", status: "interested" }], ["ada"]);
+    w.post.removedAt = now;
+    const id = String(w.post._id);
+    expect(await w.make().takenDown(id, true, now)).toBe(2);
+    expect(await w.make().takenDown(id, true, now)).toBe(0);
+    expect(w.notify.mock.calls.map(([i]) => (i as { uids: string[] }).uids[0])).toEqual(["ada", "moved"]);
+    expect(w.notify.mock.calls[0]![0]).toMatchObject({ title: "Cancelled: Road 12 clean-up", href: "/events", kind: "event_taken_down", category: "events" });
+    expect(w.retire).toHaveBeenCalledWith(id, "event_reminder_final");
+  });
+
+  it("taken down: doesn't claim it's cancelled unless it was, and says nothing if it was put back or is over", async () => {
+    const w = world(at(30), [{ uid: "ada", status: "going" }], ["ada"]);
+    const id = String(w.post._id);
+    expect(await w.make().takenDown(id, false, now)).toBe(0); // put back
+    w.post.isActive = false; // deleted by its host
+    expect(await w.make().takenDown(id, false, at(40))).toBe(0); // over
+    expect(await w.make().takenDown(id, false, now)).toBe(1);
+    expect(w.notify.mock.calls[0]![0]).toMatchObject({ title: "Taken down: Road 12 clean-up", body: expect.stringContaining("check with the host") });
   });
 
   it("emails only through the normal preference gate, with a stable idempotency key", async () => {

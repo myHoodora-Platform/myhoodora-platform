@@ -51,6 +51,7 @@ Every item below works from screen to database in code, except where noted. "Aud
 | **Posts, comments, alerts** | Remove, restore, resolve | Content and reports | `/admin/posts/*`, `/admin/alerts/*` | `moderation.act` | ✅ |
 | **Groups, marketplace** | Remove, restore | Content and reports | `/admin/groups/*`, `/admin/listings/*` | `moderation.act` | ✅ |
 | **Hood content** | Content bank, schedule posts up to 90 days ahead, Hood activation plans, daily prompt, pin | Schedule and results | `/admin/hood-content/*` | `content.manage` | ✅ |
+| **Events** | Post an event to all, some or one Hood, now or later, with photos; take it down everywhere | Hoods, status, going and interested | `/admin/hood-content/events`, `/admin/hood-content/compose` | `content.manage` | ✅ |
 | **Invites** | Leaderboard, CSV, flagged devices, void or reassign credit | Names, Hoods, counts | `/admin/invites/*` | `engagement.manage` to change | ✅ |
 | **Launch challenge** | Rules, dates, end or reopen, grant or remove the Builder badge, CSV | Builders and streak counts | `/admin/engagement/*` | `engagement.manage` | ✅ |
 | **Activation** | Every Hood as red, amber or green; challenge progress and advice | Aggregates | `/admin/dashboards/*` | Staff | Read only |

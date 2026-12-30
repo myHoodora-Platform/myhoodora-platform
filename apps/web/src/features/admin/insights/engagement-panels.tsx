@@ -32,6 +32,7 @@ const PUSH_TYPES: Record<string, string> = {
   event_reminder: "Event reminders",
   event_reminder_final: "Event reminders (last call)",
   event_followup: "After an event",
+  event_taken_down: "Event taken down",
   streak_reminder: "Streak reminders",
   away_nudge: "While you were away",
   group: "Groups",

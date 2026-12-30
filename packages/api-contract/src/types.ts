@@ -479,7 +479,7 @@ export interface AppNotification {
   _id: string;
   type: NotificationType;
   /** Finer meaning, e.g. "event_reminder_final" opens the reminder pop-up (contract §23). */
-  kind?: "event_reminder" | "event_reminder_final" | "event_followup";
+  kind?: "event_reminder" | "event_reminder_final" | "event_followup" | "event_taken_down";
   /** What it's about (e.g. the event's post id). */
   subjectId?: string;
   actorUid?: string;

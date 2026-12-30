@@ -2,11 +2,12 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@ne
 import { ConfigService } from "@nestjs/config";
 import { InjectModel } from "@nestjs/mongoose";
 import { Model, type Types } from "mongoose";
+import { JobsService } from "../jobs/jobs.service";
 import { messageEmail } from "../communications/templates/email-templates";
 import type { NotificationKind } from "../notifications/notification.schema";
 import { NotificationsService, type NotifyInput } from "../notifications/notifications.service";
 import { User, UserDocument } from "../users/schemas/user.schema";
-import { dueHostNotice, dueReminder, eventEndsAt, type ReminderKind } from "./domain/event-time";
+import { dueHostNotice, dueReminder, eventEndsAt, EVENT_TAKEN_DOWN_JOB, hasEnded, type ReminderKind } from "./domain/event-time";
 import { decodePostContent } from "./domain/post-meta";
 import { FeedPost, Rsvp, type PostDocument } from "./schemas/post.schema";
 
@@ -48,9 +49,11 @@ export class EventRemindersService implements OnModuleInit, OnModuleDestroy {
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
     private readonly notifications: NotificationsService,
     private readonly config: ConfigService,
+    private readonly jobs: JobsService,
   ) {}
 
   onModuleInit() {
+    this.jobs.register(EVENT_TAKEN_DOWN_JOB, async (p) => void (await this.takenDown(String(p.postId), p.cancelled === true)));
     if (!this.config.get<boolean>("eventReminders.enabled")) return;
     const run = () => void this.tick().catch((err) => this.logger.warn(`Event reminder run failed: ${(err as Error).message}`));
     run();
@@ -134,6 +137,51 @@ export class EventRemindersService implements OnModuleInit, OnModuleDestroy {
     return sent;
   }
 
+  /**
+   * An event was removed before it ended: tell everyone who said they're going, once each (the same
+   * claim as reminders, so a retried job or a second removal doesn't repeat it). Whoever moved Hood
+   * since is told too. Nothing is sent if it was put back in the meantime.
+   */
+  async takenDown(postId: string, cancelled: boolean, now = new Date()): Promise<number> {
+    const event = await this.posts
+      .findOne({ _id: postId, category: "event" })
+      .select({ authorUid: 1, message: 1, content: 1, eventDate: 1, eventLocation: 1, isActive: 1, removedAt: 1 })
+      .lean<Pick<FeedPost, "authorUid" | "message" | "content" | "eventDate" | "eventLocation" | "isActive" | "removedAt">>()
+      .exec();
+    if (!event?.eventDate || (event.isActive && !event.removedAt) || hasEnded(event.eventDate, now)) return 0;
+    // "Starting in 3 hours" must not still pop up for it.
+    await this.notifications.retire(postId, "event_reminder_final");
+
+    const going = await this.rsvps.find({ postId, status: "going", uid: { $ne: event.authorUid } }).select({ uid: 1 }).lean<Pick<RsvpRow, "_id" | "uid">[]>().exec();
+    const name = eventTitle(event);
+    const title = `${cancelled ? "Cancelled" : "Taken down"}: ${name}`;
+    const where = event.eventLocation ? ` · ${event.eventLocation}` : "";
+    const body = `You said you're going on ${whenLabel(event.eventDate)}${where}. ${cancelled ? "It's no longer happening." : "The event is no longer on myHoodora, so check with the host before you go."}`;
+    const appUrl = this.config.get<string>("appUrl") ?? "";
+    let sent = 0;
+    for (const r of going) {
+      if (!(await this.claim(r._id, "taken_down"))) continue;
+      await this.notifications.notify({
+        uids: [r.uid],
+        type: "event",
+        title,
+        body,
+        // The event itself can't be opened any more.
+        href: "/events",
+        category: "events",
+        kind: "event_taken_down",
+        subjectId: postId,
+        email: {
+          type: "event_taken_down",
+          render: (to) => messageEmail({ subject: title, name: to, paragraphs: [body], cta: { href: `${appUrl}/events`, label: "See other events" } }),
+          idempotencyKey: (uid) => `event:${postId}:taken_down:${uid}`,
+        },
+      });
+      sent++;
+    }
+    return sent;
+  }
+
   private copy(kind: ReminderKind, title: string, event: EventRow, host: string): { title: string; body?: string; kind: NotificationKind } {
     const where = event.eventLocation ? ` · ${event.eventLocation}` : "";
     switch (kind) {
@@ -149,7 +197,7 @@ export class EventRemindersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Exactly-once: only the caller whose update adds `kind` sends it. */
-  private async claim(rsvpId: Types.ObjectId, kind: ReminderKind): Promise<boolean> {
+  private async claim(rsvpId: Types.ObjectId, kind: ReminderKind | "taken_down"): Promise<boolean> {
     const res = await this.rsvps.updateOne({ _id: rsvpId, remindersSent: { $ne: kind } }, { $addToSet: { remindersSent: kind } }, { timestamps: false }).exec();
     return res.modifiedCount === 1;
   }

@@ -12,6 +12,7 @@ import type {
   ScheduleSource,
   ScheduledStatus,
   ScheduledTeamPost,
+  TeamEvent,
 } from "@myhoodora/api-contract/hood-content";
 import { ApiError, apiFetch } from "../client";
 import { isLive } from "../config";
@@ -73,6 +74,17 @@ export async function cancelScheduledTeamPost(user: User, id: string): Promise<v
 export async function cancelTeamBatch(user: User, batchId: string): Promise<{ cancelled: number }> {
   requireLive();
   return adminSend(user, `/hood-content/batches/${encodeURIComponent(batchId)}/cancel`, {});
+}
+
+export async function listTeamEvents(user: User, when: "upcoming" | "past"): Promise<TeamEvent[]> {
+  requireLive();
+  return adminGet(user, "/hood-content/events", { when });
+}
+
+/** Stops the copies still waiting and removes the ones already posted, in every Hood. */
+export async function takeDownTeamEvent(user: User, batchId: string, input: { reason: string; note?: string }): Promise<{ cancelled: number; removed: number }> {
+  requireLive();
+  return adminSend(user, `/hood-content/events/${encodeURIComponent(batchId)}/take-down`, input);
 }
 
 export async function getDailyOverview(user: User): Promise<DailyOverview> {
