@@ -73,15 +73,25 @@ describe("Moderator console", () => {
   });
 
   it("open consoles hear about new posts and replies at once, one staff event per busy second", async () => {
-    const spy = jest.spyOn(t.app.get(RealtimeService), "toStaff");
     const settle = () => new Promise((r) => setTimeout(r, 1300));
-    for (let i = 60; i < 70; i++) await t.post(`n${i}`, { message: `Burst ${i}` });
+    // Let events still pending from the tests before this one go out first, or they're counted here.
     await settle();
-    expect(spy.mock.calls.filter(([type]) => type === "console.changed")).toHaveLength(1);
+    const spy = jest.spyOn(t.app.get(RealtimeService), "toStaff");
+    const events = () => spy.mock.calls.filter(([type]) => type === "console.changed").length;
+    const started = Date.now();
+    for (let i = 60; i < 70; i++) await t.post(`n${i}`, { message: `Burst ${i}` });
+    const burstMs = Date.now() - started;
+    await settle();
+    // One event per busy second: the ten posts give one, or one per second the burst took on a slow
+    // machine (a fixed 1 failed on CI when the burst ran past a second), never one per post.
+    const afterBurst = events();
+    expect(afterBurst).toBeGreaterThanOrEqual(1);
+    expect(afterBurst).toBeLessThanOrEqual(1 + Math.floor(burstMs / 1000));
     const burst = (await needs("mod1")).items.find((i) => i.postId);
     await t.http.post("/api/admin/console/reply").set(t.auth("mod1", v)).send({ postId: burst!.postId, content: "On it!", as: "self" }).expect(201);
     await settle();
-    expect(spy.mock.calls.filter(([type]) => type === "console.changed")).toHaveLength(2);
+    // A reply in a quiet second: exactly one more.
+    expect(events()).toBe(afterBurst + 1);
     spy.mockRestore();
   });
 });
