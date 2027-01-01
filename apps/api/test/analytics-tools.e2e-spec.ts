@@ -28,7 +28,9 @@ describe("Analytics tools: groups, board, taps, flags", () => {
     yaba = await t.hood("Yaba", 3.38, 6.51);
     await t.member("boss", lekki, { role: "admin" });
     await t.member("mod", lekki, { role: "moderator" });
-    await t.member("ada", lekki);
+    // Joined in mid-December, fixed: the "Joined in December" group below must hold her on any run date
+    // (a default "now" put her in January on 1 January 2027 and broke the counts).
+    await t.member("ada", lekki, { createdAt: new Date("2026-12-15T10:00:00+01:00") } as never);
     // 120 neighbours: the first 60 joined in early December in Lekki, the rest in October in Yaba; every third is not yet verified.
     await t.users.insertMany(
       Array.from({ length: CROWD }, (_, i) => ({
@@ -68,7 +70,7 @@ describe("Analytics tools: groups, board, taps, flags", () => {
 
     it("counts who matches the rules before saving, then narrows any figure to the group", async () => {
       const rules = { joinedFrom: "2026-12-01", joinedTo: "2026-12-31" };
-      // Ada joined today, so she's in December too; staff aren't counted.
+      // The 60 who joined on 3 December, and Ada (15 December); staff aren't counted.
       expect((await post("/admin/analytics/cohorts/preview", { rules }).expect(200)).body).toEqual({ size: 61 });
       expect((await post("/admin/analytics/cohorts/preview", { rules: { ...rules, verified: false } }).expect(200)).body).toEqual({ size: 20 });
       expect((await post("/admin/analytics/cohorts/preview", { rules: { hoodIds: [yaba], did: { event: "post_created", days: 30, min: 3 } } }).expect(200)).body).toEqual({ size: 7 });
