@@ -5,7 +5,7 @@ _Written 1 January 2027._
 There are two ways a change reaches phones:
 
 - An **over-the-air update** (EAS Update) carries JavaScript, styles and images. It's published automatically after merging to `main`, and phones have it within a launch or two.
-- A **store build** is needed when the native code changes. Raising `version` and merging builds it on EAS and submits it to TestFlight and Google Play's internal track automatically. Sending it for review and releasing it stay in the stores.
+- A **store release** is needed when the native code changes. Raising `version` and merging does all of it: builds on EAS, sends both stores' review, and each store publishes it to everyone once approved. A PR reaches `main` only after testing on real phones, so nothing waits for a person.
 
 ## Over-the-air updates (automatic)
 
@@ -33,26 +33,35 @@ Actions → **Mobile OTA update** → **Run workflow** publishes the current `ma
 - To undo an update, republish the previous one: expo.dev → Updates → the update group → **Republish**. You can also run `eas update:republish --group <id>`.
 - From a computer instead: `cd apps/mobile && eas update --channel production --environment production --message "…"`.
 
-## Store builds (native changes)
+## Store releases (native changes)
 
-A change needs a store build when the OTA run warns "needs a store build". Typical causes: adding or upgrading a library with native code, a config plugin, permissions, icons or the splash screen, or the Expo SDK.
+A change needs a store release when the OTA run warns "needs a store build". Typical causes: adding or upgrading a library with native code, a config plugin, permissions, icons or the splash screen, or the Expo SDK.
 
-1. **In the PR with the native change, raise `version`** in `apps/mobile/app.config.ts`, for example `1.0.2` → `1.0.3`. Also raise it in `apps/mobile/package.json` to match.
-   - Updates reach only builds with the same `version` (runtime policy `appVersion`), so old builds never get code that needs the new native parts.
-   - The build number rises by itself (`autoIncrement`, `appVersionSource: remote`).
-2. **Merge it.** After CI passes, [`.github/workflows/mobile-release.yml`](../../.github/workflows/mobile-release.yml) ("Mobile store build") sees the new version and starts both builds on EAS, with submission when they finish. It doesn't wait for them; follow them on expo.dev → myhoodora → Builds, and EAS emails if one fails.
-   - **iOS** goes to **TestFlight** once its build finishes. Apple then needs 10 to 15 minutes of processing.
-   - **Android** goes to Google Play's **internal** testing track, as a **draft** (`submit.production` in `eas.json`).
-   - A version already built, or still building, isn't built again, so a re-run never makes a duplicate. A build that failed is retried by re-running the workflow.
-3. **In the stores (you).** These steps stay manual on purpose. They need release notes, a check on a real phone, and sometimes a form update, and Apple and Google review every version anyway.
-   - **App Store Connect:** add the build to a new version → **Submit to App Review**, then **Release** once it's approved.
-   - **Play Console:** test the internal release, promote it to **Production** with a staged rollout, then **Send changes for review** and **Publish changes** once approved (Managed publishing is on).
+1. **In the PR with the native change:**
+   - Raise `version` in `apps/mobile/app.config.ts` and `apps/mobile/package.json`, for example `1.0.2` → `1.0.3`. Updates reach only builds with the same `version` (runtime policy `appVersion`). The build number rises by itself (`autoIncrement`, `appVersionSource: remote`).
+   - Write what's new in [`apps/mobile/store/release-notes.txt`](../../apps/mobile/store/release-notes.txt): the App Store's "What's New", up to 4,000 characters. Otherwise the last release's text is used again.
+2. **Merge it.** After CI passes, [`.github/workflows/mobile-release.yml`](../../.github/workflows/mobile-release.yml) ("Mobile store build") sees the new version and releases it. Nothing after the merge needs you.
+   - **Android:** EAS builds and submits to Google Play's **production** track, fully rolled out and sent for review (`submit.production` in `eas.json`). Google usually reviews within a day or two, then publishes it to everyone.
+   - **iOS:** EAS builds and uploads it to App Store Connect. The **Send iOS to App Review** job then waits for Apple to process the build, up to 5 hours including EAS's queue. It attaches the build to the App Store version, creating or renaming the version if needed, sets "What's New", and submits it for App Review ([`apps/mobile/scripts/app-store-review.mjs`](../../apps/mobile/scripts/app-store-review.mjs)). Apple releases it by itself once approved ("Automatically release this version").
+   - **No duplicates:** a version already built or building isn't built again, and a version already in review isn't submitted again. Re-running the workflow is always safe. A failed build or a step that timed out is retried by re-running it.
+3. **After approval**, Admin → Settings → Platform → App updates raises **Latest** by itself once the release reaches everyone, and **Minimum** follows 30 days later (as before).
+4. Later JavaScript changes go out as updates automatically again: their fingerprint matches the new builds.
 
-   The checklists are in [app-store-release.md](./app-store-release.md) and [play-store-release.md](./play-store-release.md), with a worked example in play-store-release.md §5a.
-4. Once the new builds are live, later JavaScript changes go out as updates automatically again: their fingerprint matches the new builds.
+**If a store rejects it:** Apple's or Google's email says why. Fix it in a PR. If the fix is JavaScript-only, the same version can be resubmitted by hand (below); otherwise raise the version again.
+
+**What still needs a person, rarely:** store forms when what the app collects changes (Play's **Data safety**, Apple's **App Privacy**), and the reviewer demo account in `store-listing.md`. If Google refuses to send changes for review automatically (Play Console shows "Changes not sent for review"), send them from **Publishing overview**.
+
+### Set-up (once)
+
+- **`EXPO_TOKEN`**, as for updates (above).
+- **Google Play:** Play Console → **Publishing overview** → turn **Managed publishing** off. Otherwise approved releases wait for someone to click **Publish changes**. EAS's service account already has "Release to production".
+- **App Store Connect API key**, for the App Review step. App Store Connect → Users and Access → Integrations → **App Store Connect API** → Team Keys.
+  - Use a key with the **App Manager** role. The existing "[Expo] EAS Submit" key `UKJ6UYKS2R` will do if you still have its `.p8` file (Apple lets you download it only once); otherwise generate a new one.
+  - Add three GitHub repository secrets: `ASC_KEY_ID` (the key ID), `ASC_ISSUER_ID` (the Issuer ID above the list), and `ASC_PRIVATE_KEY` (the whole text of the `.p8` file, including the `BEGIN`/`END` lines).
+  - Without them, iOS builds are still uploaded, and the job fails, saying the key is missing.
 
 ### By hand
 
-Actions → **Mobile store build** → **Run workflow** builds the current `main`'s version. Pick **ios**, **android** or **all**, and untick **Submit** to build without sending it to the stores, for example to test a build first.
+Actions → **Mobile store build** → **Run workflow** releases the current `main`'s version. Pick **ios**, **android** or **all**. Untick **Submit** to only build, for example to test a build first. To release that build later, run `eas submit --platform all --profile production --latest` in `apps/mobile`: Android is then released. For iOS, re-run the workflow with Submit ticked once the upload is done, and it's sent to App Review.
 
-From a computer instead: `cd apps/mobile && eas build --platform all --profile production --auto-submit`.
+From a computer instead: `cd apps/mobile && eas build --platform all --profile production --auto-submit`. Then for iOS, `node scripts/app-store-review.mjs`, with the same variables the workflow sets.

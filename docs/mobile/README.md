@@ -9,7 +9,7 @@ How to run the app, and its push set-up, is in [`apps/mobile/README.md`](../../a
 | [api-integration-inventory.md](./api-integration-inventory.md) | What the app uses from the API, how errors are classified, realtime, and the gaps |
 | [ui-reference-inventory.md](./ui-reference-inventory.md) | Tokens, navigation and the screen-by-screen plan, from the web |
 | [dependency-compatibility.md](./dependency-compatibility.md) | SDK 57 versions, what is installed, and the compatibility checks |
-| [releases.md](./releases.md) | Shipping changes: automatic over-the-air updates and automatic store builds after merging to `main`, their set-up (`EXPO_TOKEN`), and what stays manual in the stores |
+| [releases.md](./releases.md) | Shipping changes: automatic over-the-air updates and automatic store releases (build, review, publish) after merging to `main`, and their set-up |
 | [play-store-release.md](./play-store-release.md) | Releasing on Google Play: what's left in the code, the Play Console and EAS Submit set-up, store listing, Data safety answers, build and rollout |
 | [app-store-release.md](./app-store-release.md) | Releasing on the App Store: Apple account, Firebase and EAS set-up, signing, TestFlight, listing, App Privacy answers, review notes and common rejections |
 
