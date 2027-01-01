@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Global, Injectable, Logger, Module, Patch, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { changeNote } from "../audit/domain/audit-notes";
 import { InjectConnection, InjectModel, MongooseModule, Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { IsBoolean, IsDateString, IsIn, IsOptional, IsString, Length } from "class-validator";
@@ -412,7 +413,7 @@ export class CampaignsService implements OnModuleInit, OnModuleDestroy {
     const next = { ...current, ...set };
     if (Boolean(next.prize) !== Boolean(next.prizeRules)) throw new BadRequestException("Write both the prize and how winners are chosen, or leave both empty.");
     await this.campaigns.updateOne({ key: KEY }, { $set: set }, { upsert: true }).exec();
-    await this.audit.record(actor, dto.enabled === true ? "campaign_on" : dto.enabled === false ? "campaign_off" : "campaign_update", { type: "campaign", id: KEY, label: current.hoodmasTitle }, { note: Object.keys(dto).join(", ") });
+    await this.audit.record(actor, dto.enabled === true ? "campaign_on" : dto.enabled === false ? "campaign_off" : "campaign_update", { type: "campaign", id: KEY, label: current.hoodmasTitle }, { note: changeNote({ ...dto }, current) });
     return this.adminView();
   }
 }

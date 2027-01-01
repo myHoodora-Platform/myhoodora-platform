@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { changeNote } from "../audit/domain/audit-notes";
 import { InjectConnection, InjectModel } from "@nestjs/mongoose";
 import { Connection, Model } from "mongoose";
 import { AuditService } from "../audit/audit.service";
@@ -239,7 +240,7 @@ export class EngagementService implements OnModuleInit, OnModuleDestroy {
     const end = set.challengeEndsAt === undefined ? current.challengeEndsAt : (set.challengeEndsAt as Date | null);
     if (end && end <= start) throw new BadRequestException("The challenge must end after it starts.");
     await this.settingsModel.updateOne({ key: "engagement" }, { $set: set }, { upsert: true }).exec();
-    await this.audit.record(actor, "engagement_settings", { type: "engagement", id: "engagement", label: (set.challengeName as string) ?? current.challengeName }, { note: Object.keys(patch).join(", ") });
+    await this.audit.record(actor, "engagement_settings", { type: "engagement", id: "engagement", label: (set.challengeName as string) ?? current.challengeName }, { note: changeNote(patch, current) });
     // Badges follow the switches straight away for everyone already showing one.
     if (patch.badgesOn !== undefined || patch.streaksOn !== undefined) await this.rebadgeAll();
     return this.adminView();

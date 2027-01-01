@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { changeNote } from "../audit/domain/audit-notes";
 import { InjectConnection, InjectModel } from "@nestjs/mongoose";
 import { randomInt } from "node:crypto";
 import type { Connection, QueryFilter, Model } from "mongoose";
@@ -462,7 +463,7 @@ export class RewardsService implements OnModuleInit, OnModuleDestroy {
     if (dto.content) for (const [k, v] of Object.entries(dto.content)) if (v !== undefined) $set[`content.${k}`] = v.trim();
     if (Object.keys($set).length) {
       await this.settings.updateOne({ key: SETTINGS }, { $set }).exec();
-      await this.audit.record(actor, "rewards_settings", { type: "rewards", id: SETTINGS, label: "Festive rewards" }, { note: Object.keys($set).join(", ") });
+      await this.audit.record(actor, "rewards_settings", { type: "rewards", id: SETTINGS, label: "Festive rewards" }, { note: changeNote($set, s) });
     }
     return this.adminView();
   }
@@ -480,7 +481,7 @@ export class RewardsService implements OnModuleInit, OnModuleDestroy {
       if (s.fallbackKey === key) throw new BadRequestException("This is the fallback: choose another fallback before switching it off.");
     }
     await this.outcomes.updateOne({ key }, { $set }).exec();
-    await this.audit.record(actor, "rewards_outcome", { type: "reward_outcome", id: key, label: o.label }, { note: JSON.stringify($set).slice(0, 300) });
+    await this.audit.record(actor, "rewards_outcome", { type: "reward_outcome", id: key, label: o.label }, { note: changeNote($set, o) });
     return this.adminView();
   }
 
