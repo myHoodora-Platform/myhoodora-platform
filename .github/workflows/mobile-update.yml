@@ -1,0 +1,172 @@
+name: Mobile OTA update
+
+# Publishes an over-the-air update (EAS Update) to the app's production channel after CI passes on
+# main, when the merge changed the app (apps/mobile) or the shared packages it bundles. It never runs
+# for pull requests: workflow_run only fires for CI runs of pushes to main, in this repository.
+#
+# An update can only change JavaScript. Native changes (a new native library, a config plugin,
+# permissions, the app version) need a new store build, or the update would break the app on phones
+# that don't have them. So, per platform, it publishes only if a finished production store build has
+# exactly this code's native fingerprint; otherwise it skips that platform and says a build is needed
+# (docs/mobile/releases.md).
+#
+# Needs the repository secret EXPO_TOKEN: an Expo robot token with access to the project
+# (expo.dev → myhoodora-mvp → Access tokens). Optional, for readable Sentry stack traces:
+# secret SENTRY_AUTH_TOKEN and variables SENTRY_ORG and SENTRY_PROJECT.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      message:
+        description: "Update message (default: the merged PR's title)"
+        required: false
+      skip_native_check:
+        description: "Publish even if no store build matches the native fingerprint (only if you're sure the native code is unchanged)"
+        type: boolean
+        default: false
+
+# One at a time, in order: a newer update must not be published before an older one.
+concurrency:
+  group: mobile-ota-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: Publish to production
+    # After a green CI run of a push to main, or when started by hand.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          # Exactly the commit CI passed on, and its parent, to see what the merge changed.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 2
+
+      - name: Did the app change?
+        id: changes
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "Started by hand: publishing."
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A merge commit's first parent is main before the merge, so this is everything the PR changed.
+          changed=$(git diff --name-only HEAD^1 HEAD -- apps/mobile packages pnpm-lock.yaml)
+          if [ -z "$changed" ]; then
+            echo "No change to the app or the shared packages: nothing to publish."
+            echo "app=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Changed for the app:"; echo "$changed"
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check for EXPO_TOKEN
+        id: secrets
+        if: steps.changes.outputs.app == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add the EXPO_TOKEN secret (an Expo robot token for the myhoodora-mvp account) to publish updates. See docs/mobile/releases.md."
+            exit 1
+          fi
+          echo "sentry=$([ -n "$SENTRY_AUTH_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Setup pnpm
+        if: steps.changes.outputs.app == 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js v24
+        if: steps.changes.outputs.app == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.changes.outputs.app == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup EAS CLI
+        if: steps.changes.outputs.app == 'true'
+        uses: expo/expo-github-action@v9
+        with:
+          eas-version: latest
+          packager: pnpm
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      # Per platform: is there a production store build with exactly this native code?
+      - name: Check native compatibility with the store builds
+        id: native
+        if: steps.changes.outputs.app == 'true'
+        working-directory: apps/mobile
+        env:
+          SKIP: ${{ github.event.inputs.skip_native_check == 'true' }}
+        run: |
+          set -euo pipefail
+          if [ "$SKIP" = "true" ]; then
+            echo "::warning::Native check skipped by hand: publishing for both platforms."
+            echo "platform=all" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ok=()
+          for platform in android ios; do
+            hash=$(eas fingerprint:generate --platform "$platform" --environment production --json --non-interactive | jq -r '.hash')
+            found=$(eas build:list --platform "$platform" --channel production --status finished --fingerprint-hash "$hash" --limit 1 --json --non-interactive | jq 'length')
+            if [ "$found" -gt 0 ]; then
+              echo "$platform: a store build has fingerprint $hash. Safe to update."
+              ok+=("$platform")
+            else
+              echo "::warning title=$platform needs a store build::The native code changed since the last production build (fingerprint $hash). No update was published for $platform. Raise version in apps/mobile/app.config.ts: after merging, Mobile store build builds and submits it (docs/mobile/releases.md)."
+              echo "- **$platform**: native code changed since the last store build (fingerprint \`$hash\`). Not updated: it needs a new store build (raise \`version\`; Mobile store build does the rest)." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          if [ "${#ok[@]}" -eq 2 ]; then echo "platform=all" >> "$GITHUB_OUTPUT";
+          elif [ "${#ok[@]}" -eq 1 ]; then echo "platform=${ok[0]}" >> "$GITHUB_OUTPUT";
+          else echo "platform=" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Publish the update
+        if: steps.changes.outputs.app == 'true' && steps.native.outputs.platform != ''
+        working-directory: apps/mobile
+        env:
+          INPUT_MESSAGE: ${{ github.event.inputs.message }}
+        run: |
+          set -euo pipefail
+          # The PR's title for a merge ("Merge pull request #109 from …" then the title), else the commit's subject.
+          subject=$(git log -1 --format=%s)
+          if [[ "$subject" =~ ^Merge\ pull\ request\ \#([0-9]+) ]]; then
+            message="$(git log -1 --format=%b | sed -n '/./{p;q}') (#${BASH_REMATCH[1]})"
+          else
+            message="$subject"
+          fi
+          message="${INPUT_MESSAGE:-$message}"
+          echo "Publishing for ${{ steps.native.outputs.platform }}: $message"
+          eas update --channel production --environment production --platform "${{ steps.native.outputs.platform }}" --message "$message" --non-interactive
+          echo "- Published for **${{ steps.native.outputs.platform }}** on production: $message ($(git rev-parse --short HEAD))" >> "$GITHUB_STEP_SUMMARY"
+
+      # Readable stack traces for this update in Sentry (apps/mobile/README.md). Skipped when not set up.
+      - name: Upload source maps to Sentry
+        if: steps.changes.outputs.app == 'true' && steps.native.outputs.platform != '' && steps.secrets.outputs.sentry == 'true'
+        working-directory: apps/mobile
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+        run: npx sentry-expo-upload-sourcemaps dist

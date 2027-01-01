@@ -1,4 +1,4 @@
-import type { ApiPost } from "@myhoodora/api-contract/types";
+import { eventByline, type ApiPost } from "@myhoodora/api-contract/types";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react-native";
 import { useMemo, useState } from "react";
@@ -108,9 +108,11 @@ function EventCard({ post }: { post: ApiPost }) {
   const router = useRouter();
   const { title, rest } = eventTitle(postText(post));
   const host = post.author?.displayName ?? "A neighbour";
+  // "Posted by" for the Hood Team's events: they're shared with the Hood, not hosted by the team.
+  const byline = eventByline(post, host);
   return (
     <View style={[styles.card, { backgroundColor: t.colors.card, borderColor: t.colors.border }]}>
-      <Pressable onPress={() => router.push(`/p/${post._id}`)} accessibilityRole="link" accessibilityLabel={`${title}. Hosted by ${host}. Opens the event`} style={styles.cardBody}>
+      <Pressable onPress={() => router.push(`/p/${post._id}`)} accessibilityRole="link" accessibilityLabel={`${title}. ${byline}. Opens the event`} style={styles.cardBody}>
         <EventFacts post={post} title={title} />
         {rest ? (
           <Text tone="muted" numberOfLines={2}>
@@ -120,7 +122,7 @@ function EventCard({ post }: { post: ApiPost }) {
         <View style={styles.host}>
           <Avatar name={host} photoURL={post.author?.photoURL} size={22} />
           <Text variant="caption" tone="muted">
-            Hosted by {host}
+            {byline}
           </Text>
         </View>
       </Pressable>

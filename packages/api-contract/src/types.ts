@@ -207,6 +207,19 @@ export interface PublicProfile {
  */
 export type AuthorKind = "neighbour" | "organisation" | "team";
 
+/** A post the Hood Team put up (staff posting as the Hood Team): official, not a neighbour's. */
+export function isHoodTeamPost(post: { source?: "member" | "team"; author?: { kind?: AuthorKind } }): boolean {
+  return post.source === "team" || post.author?.kind === "team";
+}
+
+/**
+ * Who an event is from, as its card says it: a neighbour "hosts" their event, but the Hood Team only
+ * posts one (it's shared with the Hood, not hosted by the team), so "Posted by" for Hood Team events.
+ */
+export function eventByline(post: { source?: "member" | "team"; author?: { kind?: AuthorKind } }, name: string): string {
+  return `${isHoodTeamPost(post) ? "Posted" : "Hosted"} by ${name}`;
+}
+
 /** The author card embedded in posts. */
 export interface PostAuthor {
   uid: string;

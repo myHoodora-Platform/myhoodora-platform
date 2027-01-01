@@ -1,0 +1,218 @@
+name: Mobile store build
+
+# Releases the app to both stores, after CI passes on main, when the merge raised `version` in
+# apps/mobile/app.config.ts. That's the signal for a release with native changes: an over-the-air
+# update can't reach a new version (runtime policy appVersion), so it needs store builds. A PR that
+# reaches main has been tested on real phones, so nothing here waits for a person:
+#   - Android: EAS builds and submits to Google Play's production track, sent for review
+#              (eas.json submit.production). Google publishes it to everyone once approved, as long as
+#              Managed publishing is off in Play Console.
+#   - iOS:     EAS builds and uploads to App Store Connect. Then the ios-review job waits for Apple to
+#              process the build, attaches it to the version with apps/mobile/store/release-notes.txt as
+#              "What's New", and submits it for App Review, released by itself once approved.
+# A platform that already has a build of this version, finished or still running, isn't built again,
+# and a version already in review isn't submitted again, so a re-run never duplicates anything.
+# Progress is on expo.dev → Builds; EAS emails when one fails.
+#
+# Needs the repository secrets EXPO_TOKEN, and ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY (an App
+# Store Connect API key) for the App Review step (docs/mobile/releases.md).
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Which stores"
+        type: choice
+        options: [all, ios, android]
+        default: all
+      submit:
+        description: "Once built, release: Google Play production and App Review (untick to only build)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: mobile-store-build
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and submit
+    # After a green CI run of a push to main, or when started by hand.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      ios: ${{ steps.start.outputs.ios }}
+      ios_started_at: ${{ steps.start.outputs.ios_started_at }}
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          # Exactly the commit CI passed on, and its parent, to see whether the merge raised the version.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 2
+
+      - name: Was the version raised?
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          read_version() { grep -oE '^  version: "[^"]+"' | head -1 | sed -E 's/.*"(.*)"/\1/'; }
+          now=$(read_version < apps/mobile/app.config.ts)
+          before=$(git show HEAD^1:apps/mobile/app.config.ts 2>/dev/null | read_version || true)
+          if [ -z "$now" ]; then
+            echo "::error::Couldn't read version from apps/mobile/app.config.ts."
+            exit 1
+          fi
+          echo "version=$now" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "Started by hand: building $now."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ "$now" != "$before" ]; then
+            echo "Version raised: ${before:-none} → $now."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Version unchanged ($now): no store build. JavaScript changes go out as an update (Mobile OTA update)."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check for EXPO_TOKEN
+        if: steps.version.outputs.build == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add the EXPO_TOKEN secret (an Expo robot token for the myhoodora-mvp account) to build. See docs/mobile/releases.md."
+            exit 1
+          fi
+
+      - name: Setup pnpm
+        if: steps.version.outputs.build == 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js v24
+        if: steps.version.outputs.build == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.version.outputs.build == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup EAS CLI
+        if: steps.version.outputs.build == 'true'
+        uses: expo/expo-github-action@v9
+        with:
+          eas-version: latest
+          packager: pnpm
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Start the builds on EAS
+        id: start
+        if: steps.version.outputs.build == 'true'
+        working-directory: apps/mobile
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PLATFORMS: ${{ github.event.inputs.platform || 'all' }}
+          SUBMIT: ${{ github.event.inputs.submit || 'true' }}
+        run: |
+          set -euo pipefail
+          [ "$PLATFORMS" = "all" ] && PLATFORMS="ios android"
+          message="$VERSION from $(git rev-parse --short HEAD)"
+          started=""
+          # Whether to send iOS to App Review (ios-review job), and since when its build is new.
+          if [[ " $PLATFORMS " == *" ios "* && "$SUBMIT" == "true" ]]; then echo "ios=true" >> "$GITHUB_OUTPUT"; fi
+          for platform in $PLATFORMS; do
+            # A build of this version that finished or is still running: don't build it again.
+            existing=$(eas build:list --platform "$platform" --build-profile production --app-version "$VERSION" --limit 10 --json --non-interactive \
+              | jq '[.[] | select((.status // "" | ascii_downcase) as $s | $s != "errored" and $s != "canceled")] | length')
+            if [ "$existing" -gt 0 ]; then
+              echo "$platform: there's already a $VERSION build (finished or running). Not building again."
+              echo "- **$platform**: $VERSION already built or building. Skipped." >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            [ "$platform" = ios ] && echo "ios_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+            args=(--platform "$platform" --profile production --message "$message" --no-wait --non-interactive)
+            [ "$SUBMIT" = "true" ] && args+=(--auto-submit)
+            echo "$platform: starting the $VERSION build (submit when done: $SUBMIT)."
+            eas build "${args[@]}"
+            started="$started $platform"
+            where=$([ "$platform" = ios ] && echo "App Store Connect, then App Review (the ios-review job)" || echo "Google Play's production track, sent for review")
+            if [ "$SUBMIT" = "true" ]; then
+              echo "- **$platform**: $VERSION building on EAS, then submitted to $where." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- **$platform**: $VERSION building on EAS (not submitted)." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          if [ -n "$started" ]; then
+            {
+              echo ""
+              echo "Follow the builds on expo.dev → myhoodora → Builds."
+              [ "$SUBMIT" = "true" ] && echo "Each store publishes $VERSION to everyone once it approves it (docs/mobile/releases.md)."
+              true
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  ios-review:
+    name: Send iOS to App Review
+    needs: build
+    if: needs.build.outputs.ios == 'true'
+    runs-on: ubuntu-latest
+    # EAS's build (with its queue) and Apple's processing. The script gives up after 300 minutes.
+    timeout-minutes: 320
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          sparse-checkout: |
+            apps/mobile
+
+      - name: Check for the App Store Connect key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_PRIVATE_KEY" ]; then
+            echo "::error::Add the secrets ASC_KEY_ID, ASC_ISSUER_ID and ASC_PRIVATE_KEY (an App Store Connect API key) to send iOS builds to App Review. See docs/mobile/releases.md. The build itself is still uploaded to App Store Connect."
+            exit 1
+          fi
+
+      - name: Setup Node.js v24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Submit to App Review
+        working-directory: apps/mobile
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          VERSION: ${{ needs.build.outputs.version }}
+          MIN_UPLOADED_AT: ${{ needs.build.outputs.ios_started_at }}
+        run: |
+          set -euo pipefail
+          ASC_APP_ID=$(jq -r '.submit.production.ios.ascAppId' eas.json)
+          WHATS_NEW=$(cat store/release-notes.txt 2>/dev/null || true)
+          export ASC_APP_ID WHATS_NEW
+          node scripts/app-store-review.mjs
+          echo "- **iOS**: $VERSION submitted to App Review, released by itself once approved." >> "$GITHUB_STEP_SUMMARY"

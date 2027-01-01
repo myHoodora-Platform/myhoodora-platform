@@ -59,6 +59,10 @@ jobs:
       - name: Mobile bundle (iOS and Android)
         run: pnpm --filter @myhoodora/mobile run export:check
 
+      # The App Store review script (mobile-release.yml) against an in-memory App Store Connect.
+      - name: Mobile release scripts
+        run: node --test apps/mobile/scripts/app-store-review.test.mjs
+
   browser:
     name: Browser tests (signed-out flows)
     runs-on: ubuntu-latest
