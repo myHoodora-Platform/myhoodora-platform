@@ -1,0 +1,160 @@
+name: Mobile store build
+
+# Builds the app for the stores on EAS and submits it, after CI passes on main, when the merge raised
+# `version` in apps/mobile/app.config.ts. That's the signal for a release with native changes: an
+# over-the-air update can't reach a new version (runtime policy appVersion), so it needs store builds.
+#
+# EAS builds and submits (eas.json: profile and submit "production"), and GitHub doesn't wait for it:
+#   - iOS:     to TestFlight. Submitting for App Review and releasing stay in App Store Connect.
+#   - Android: to Google Play's internal testing track, as a draft. Promoting to production (with a
+#              staged rollout) and sending for review stay in Play Console.
+# A platform that already has a build of this version, finished or still running, isn't built again,
+# so a re-run never makes a duplicate. Progress is on expo.dev → Builds; EAS emails when one fails.
+#
+# Needs the repository secret EXPO_TOKEN (docs/mobile/releases.md), as the OTA workflow does.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Which stores"
+        type: choice
+        options: [all, ios, android]
+        default: all
+      submit:
+        description: "Submit to TestFlight and Google Play's internal track once built"
+        type: boolean
+        default: true
+
+concurrency:
+  group: mobile-store-build
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and submit
+    # After a green CI run of a push to main, or when started by hand.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          # Exactly the commit CI passed on, and its parent, to see whether the merge raised the version.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 2
+
+      - name: Was the version raised?
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          read_version() { grep -oE '^  version: "[^"]+"' | head -1 | sed -E 's/.*"(.*)"/\1/'; }
+          now=$(read_version < apps/mobile/app.config.ts)
+          before=$(git show HEAD^1:apps/mobile/app.config.ts 2>/dev/null | read_version || true)
+          if [ -z "$now" ]; then
+            echo "::error::Couldn't read version from apps/mobile/app.config.ts."
+            exit 1
+          fi
+          echo "version=$now" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "Started by hand: building $now."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ "$now" != "$before" ]; then
+            echo "Version raised: ${before:-none} → $now."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Version unchanged ($now): no store build. JavaScript changes go out as an update (Mobile OTA update)."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check for EXPO_TOKEN
+        if: steps.version.outputs.build == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add the EXPO_TOKEN secret (an Expo robot token for the myhoodora-mvp account) to build. See docs/mobile/releases.md."
+            exit 1
+          fi
+
+      - name: Setup pnpm
+        if: steps.version.outputs.build == 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js v24
+        if: steps.version.outputs.build == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.version.outputs.build == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup EAS CLI
+        if: steps.version.outputs.build == 'true'
+        uses: expo/expo-github-action@v9
+        with:
+          eas-version: latest
+          packager: pnpm
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Start the builds on EAS
+        if: steps.version.outputs.build == 'true'
+        working-directory: apps/mobile
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PLATFORMS: ${{ github.event.inputs.platform || 'all' }}
+          SUBMIT: ${{ github.event.inputs.submit || 'true' }}
+        run: |
+          set -euo pipefail
+          [ "$PLATFORMS" = "all" ] && PLATFORMS="ios android"
+          message="$VERSION from $(git rev-parse --short HEAD)"
+          started=""
+          for platform in $PLATFORMS; do
+            # A build of this version that finished or is still running: don't build it again.
+            existing=$(eas build:list --platform "$platform" --build-profile production --app-version "$VERSION" --limit 10 --json --non-interactive \
+              | jq '[.[] | select((.status // "" | ascii_downcase) as $s | $s != "errored" and $s != "canceled")] | length')
+            if [ "$existing" -gt 0 ]; then
+              echo "$platform: there's already a $VERSION build (finished or running). Not building again."
+              echo "- **$platform**: $VERSION already built or building. Skipped." >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            args=(--platform "$platform" --profile production --message "$message" --no-wait --non-interactive)
+            [ "$SUBMIT" = "true" ] && args+=(--auto-submit)
+            echo "$platform: starting the $VERSION build (submit when done: $SUBMIT)."
+            eas build "${args[@]}"
+            started="$started $platform"
+            where=$([ "$platform" = ios ] && echo "TestFlight" || echo "Google Play's internal track, as a draft")
+            if [ "$SUBMIT" = "true" ]; then
+              echo "- **$platform**: $VERSION building on EAS, then submitted to $where." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- **$platform**: $VERSION building on EAS (not submitted)." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          if [ -n "$started" ]; then
+            {
+              echo ""
+              echo "Follow the builds on expo.dev → myhoodora → Builds. Then, in the stores (docs/mobile/releases.md):"
+              [[ "$started" == *ios* ]] && echo "- **App Store Connect**: add the build to version $VERSION → Submit to App Review → Release once approved."
+              [[ "$started" == *android* ]] && echo "- **Play Console**: test the internal release, promote it to Production with a staged rollout, and send it for review."
+              true
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

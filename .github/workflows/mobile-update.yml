@@ -134,8 +134,8 @@ jobs:
               echo "$platform: a store build has fingerprint $hash. Safe to update."
               ok+=("$platform")
             else
-              echo "::warning title=$platform needs a store build::The native code changed since the last production build (fingerprint $hash). No update was published for $platform. Build and submit a new version: docs/mobile/releases.md."
-              echo "- **$platform**: native code changed since the last store build (fingerprint \`$hash\`). Not updated: it needs a new store build." >> "$GITHUB_STEP_SUMMARY"
+              echo "::warning title=$platform needs a store build::The native code changed since the last production build (fingerprint $hash). No update was published for $platform. Raise version in apps/mobile/app.config.ts: after merging, Mobile store build builds and submits it (docs/mobile/releases.md)."
+              echo "- **$platform**: native code changed since the last store build (fingerprint \`$hash\`). Not updated: it needs a new store build (raise \`version\`; Mobile store build does the rest)." >> "$GITHUB_STEP_SUMMARY"
             fi
           done
           if [ "${#ok[@]}" -eq 2 ]; then echo "platform=all" >> "$GITHUB_OUTPUT";

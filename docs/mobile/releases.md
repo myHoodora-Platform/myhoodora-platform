@@ -5,7 +5,7 @@ _Written 1 January 2027._
 There are two ways a change reaches phones:
 
 - An **over-the-air update** (EAS Update) carries JavaScript, styles and images. It's published automatically after merging to `main`, and phones have it within a launch or two.
-- A **store build** is needed when the native code changes. It's built on EAS, submitted to the App Store and Google Play, and reviewed by them.
+- A **store build** is needed when the native code changes. Raising `version` and merging builds it on EAS and submits it to TestFlight and Google Play's internal track automatically. Sending it for review and releasing it stay in the stores.
 
 ## Over-the-air updates (automatic)
 
@@ -35,17 +35,24 @@ Actions → **Mobile OTA update** → **Run workflow** publishes the current `ma
 
 ## Store builds (native changes)
 
-A change needs a store build when the warning says so. Typical causes: adding or upgrading a library with native code, a config plugin, permissions, icons or the splash screen, the Expo SDK, or `version`.
+A change needs a store build when the OTA run warns "needs a store build". Typical causes: adding or upgrading a library with native code, a config plugin, permissions, icons or the splash screen, or the Expo SDK.
 
-1. Raise `version` in `apps/mobile/app.config.ts`, for example `1.0.2` → `1.0.3`. Updates reach only builds with the same `version` (runtime policy `appVersion`), so old builds never get code that needs the new native parts. The build number rises by itself (`autoIncrement`, `appVersionSource: remote`).
-2. Build and send to both stores:
+1. **In the PR with the native change, raise `version`** in `apps/mobile/app.config.ts`, for example `1.0.2` → `1.0.3`. Also raise it in `apps/mobile/package.json` to match.
+   - Updates reach only builds with the same `version` (runtime policy `appVersion`), so old builds never get code that needs the new native parts.
+   - The build number rises by itself (`autoIncrement`, `appVersionSource: remote`).
+2. **Merge it.** After CI passes, [`.github/workflows/mobile-release.yml`](../../.github/workflows/mobile-release.yml) ("Mobile store build") sees the new version and starts both builds on EAS, with submission when they finish. It doesn't wait for them; follow them on expo.dev → myhoodora → Builds, and EAS emails if one fails.
+   - **iOS** goes to **TestFlight** once its build finishes. Apple then needs 10 to 15 minutes of processing.
+   - **Android** goes to Google Play's **internal** testing track, as a **draft** (`submit.production` in `eas.json`).
+   - A version already built, or still building, isn't built again, so a re-run never makes a duplicate. A build that failed is retried by re-running the workflow.
+3. **In the stores (you).** These steps stay manual on purpose. They need release notes, a check on a real phone, and sometimes a form update, and Apple and Google review every version anyway.
+   - **App Store Connect:** add the build to a new version → **Submit to App Review**, then **Release** once it's approved.
+   - **Play Console:** test the internal release, promote it to **Production** with a staged rollout, then **Send changes for review** and **Publish changes** once approved (Managed publishing is on).
 
-   ```bash
-   cd apps/mobile && eas build --platform all --profile production --auto-submit
-   ```
+   The checklists are in [app-store-release.md](./app-store-release.md) and [play-store-release.md](./play-store-release.md), with a worked example in play-store-release.md §5a.
+4. Once the new builds are live, later JavaScript changes go out as updates automatically again: their fingerprint matches the new builds.
 
-   - **iOS** goes to **TestFlight**. In App Store Connect, add the build to a new version → **Submit to App Review**, then **Release** once it's approved.
-   - **Android** goes to the **internal** testing track, as a **draft** (`submit.production` in `eas.json`). In Play Console, promote it to **Production** and send it for review.
+### By hand
 
-   The checklists are in [app-store-release.md](./app-store-release.md) and [play-store-release.md](./play-store-release.md).
-3. Once the new builds are out, later JavaScript changes go out automatically again: their fingerprint matches the new builds.
+Actions → **Mobile store build** → **Run workflow** builds the current `main`'s version. Pick **ios**, **android** or **all**, and untick **Submit** to build without sending it to the stores, for example to test a build first.
+
+From a computer instead: `cd apps/mobile && eas build --platform all --profile production --auto-submit`.
