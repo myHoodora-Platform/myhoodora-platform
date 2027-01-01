@@ -15,7 +15,7 @@ import { useViewer } from "@/hooks/use-neighbourhood";
 import { resolveAuthor } from "@/lib/api/users";
 import { dateBadge, formatEventDate } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
-import type { Post } from "@/lib/api/types";
+import { eventByline, type Post } from "@/lib/api/types";
 import { EventPhaseChip } from "./event-phase-chip";
 import { calendarFor, eventTitle, isPastEvent } from "./event-time";
 import { RsvpButtons } from "./rsvp-buttons";
@@ -63,7 +63,7 @@ function EventCard({ post }: { post: Post }) {
           )}
           {rest && <p className="line-clamp-2 text-sm text-foreground/80">{rest}</p>}
           <p className="flex items-center gap-2 pt-1 text-xs text-muted-foreground">
-            <UserAvatar person={host} size="sm" className="size-6 text-[10px]" /> Hosted by {host.displayName}
+            <UserAvatar person={host} size="sm" className="size-6 text-[10px]" /> {eventByline({ ...post, author: post.author ?? host }, host.displayName)}
           </p>
         </div>
       </Link>
