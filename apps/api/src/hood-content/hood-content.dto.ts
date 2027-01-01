@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsMongoId, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsMongoId, IsOptional, IsString, IsUrl, Length, Matches, Max, MaxLength, Min, ValidateNested } from "class-validator";
 import { AllowedText } from "../moderation/allowed-text.decorator";
 import { CONTENT_TAGS, TEAM_CATEGORIES, type ContentTag, type TeamCategory } from "./domain/content-bank";
 import { SCHEDULED_STATUSES, SCHEDULE_SOURCES, type ScheduleSource, type ScheduledStatus } from "./hood-content.schemas";
@@ -53,6 +53,8 @@ export class ComposeDto extends HoodTargetDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(7) pollDays?: number;
   @IsOptional() @IsDateString() eventDate?: string;
   @IsOptional() @AllowedText() @IsString() @MaxLength(200) eventLocation?: string;
+  /** Photos (up to 10) or one video, uploaded first with POST /media. Not on polls. */
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUrl({ protocols: ["https"], require_protocol: true }, { each: true }) mediaUrls?: string[];
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(30) pinDays?: number;
   /** Later; omitted = now. */
   @IsOptional() @IsDateString() runAt?: string;
@@ -72,6 +74,17 @@ export class ScheduledListQuery {
   @IsOptional() @IsMongoId() hoodId?: string;
   @IsOptional() @IsString() @Length(1, 60) batchId?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+}
+
+/** GET /admin/hood-content/events */
+export class EventListQuery {
+  @IsOptional() @IsIn(["upcoming", "past"]) when?: "upcoming" | "past";
+}
+
+/** POST /admin/hood-content/events/:batchId/take-down */
+export class TakeDownEventDto {
+  @IsString() @Length(1, 200) reason!: string;
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
 }
 
 export class DailySettingsDto {

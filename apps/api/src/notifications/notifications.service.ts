@@ -236,6 +236,11 @@ export class NotificationsService implements OnModuleInit {
     return toApp(row);
   }
 
+  /** Mark a kind of notification about something as read for everyone: it no longer applies. */
+  async retire(subjectId: string, kind: NotificationKind): Promise<void> {
+    await this.notifications.updateMany({ subjectId, kind, readAt: null }, { $set: { readAt: new Date() } }).exec();
+  }
+
   async markAllRead(uid: string): Promise<void> {
     await this.notifications.updateMany({ uid, readAt: null }, { $set: { readAt: new Date() } }).exec();
     this.realtime.toUser(uid, "unread.changed");

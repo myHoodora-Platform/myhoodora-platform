@@ -71,6 +71,8 @@ export interface ComposeInput extends HoodTarget {
   pollDays?: number;
   eventDate?: string;
   eventLocation?: string;
+  /** Photos (up to 10) or one video, already uploaded. */
+  mediaUrls?: string[];
   pinDays?: number;
   /** ISO time; omitted = now. */
   runAt?: string;
@@ -109,6 +111,22 @@ export interface ScheduledTeamPost {
   status: ScheduledStatus;
   postId: string | null;
   problem: string | null;
+}
+
+/** GET /admin/hood-content/events: one event, in every Hood it was sent to. */
+export interface TeamEvent {
+  batchId: string;
+  /** As posted in the first Hood: the first line is the event's name. */
+  message: string;
+  eventDate: string;
+  eventLocation: string | null;
+  mediaUrls: string[];
+  runAt: string;
+  ended: boolean;
+  /** Across all its Hoods. */
+  going: number;
+  interested: number;
+  hoods: { hoodId: string; hoodName: string; status: ScheduledStatus; postId: string | null; problem: string | null }[];
 }
 
 export interface DailySettings {

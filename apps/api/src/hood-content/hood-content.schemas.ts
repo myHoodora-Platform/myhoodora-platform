@@ -87,6 +87,9 @@ export class ScheduledPost {
   @Prop() pollDays?: number;
   @Prop() eventDate?: Date;
   @Prop({ maxlength: 200 }) eventLocation?: string;
+  @Prop({ type: [String], default: undefined }) mediaUrls?: string[];
+  /** An event sent to several Hoods at once: each has its own copy, so it isn't also shown from next door. */
+  @Prop() multiHood?: boolean;
   @Prop() pinDays?: number;
 
   @Prop({ required: true, index: true })
@@ -114,6 +117,8 @@ export type ScheduledPostDocument = HydratedDocument<ScheduledPost>;
 export const ScheduledPostSchema = SchemaFactory.createForClass(ScheduledPost);
 ScheduledPostSchema.index({ dedupeKey: 1 }, { unique: true, partialFilterExpression: { dedupeKey: { $type: "string" } } });
 ScheduledPostSchema.index({ status: 1, runAt: 1 });
+// Admin → Events lists by the event's date.
+ScheduledPostSchema.index({ category: 1, eventDate: 1 });
 
 export interface DailySettings {
   /** Post a daily prompt to every open Hood. */

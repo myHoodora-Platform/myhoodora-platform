@@ -1,22 +1,26 @@
 import { BadRequestException, HttpException, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { InjectModel } from "@nestjs/mongoose";
+import { InjectConnection, InjectModel } from "@nestjs/mongoose";
 import { randomUUID } from "node:crypto";
-import { Model, Types } from "mongoose";
+import { Model, Types, type Connection } from "mongoose";
 import { AuditService } from "../audit/audit.service";
 import { Neighborhood, type NeighborhoodDocument } from "../hoods/schemas/hood.schema";
 import { JobsService } from "../jobs/jobs.service";
 import { BLOCKED_TEXT_MESSAGE, isAllowedText } from "../moderation/content-filter";
 import type { CreatePostDto } from "../posts/dto/posts.dto";
+import { eventDateProblem, hasEnded, EVENT_LENGTH_MS } from "../posts/domain/event-time";
 import { PostsService } from "../posts/posts.service";
 import { FeedPost, type PostDocument } from "../posts/schemas/post.schema";
 import type { Viewer } from "../shared/auth/viewer";
+import { withTransaction } from "../shared/db/transaction";
 import { searchRegex } from "../shared/http/pagination";
+import { mediaMixProblem } from "../storage/media-kind";
+import { StorageService } from "../storage/storage.service";
 import { User, type UserDocument } from "../users/schemas/user.schema";
 import { fillTemplate, needsLocalDetails, parseContentBank, pollProblem, textForHood, type HoodDetails, type TeamCategory } from "./domain/content-bank";
 import { HOOD_TEAM_PROFILE, HOOD_TEAM_UID, hoodTeamPhotoUrl } from "./domain/hood-team";
 import { DEFAULT_ACTIVATION_PLAN, addDays, atWat, rotationPick, watDate, watHour } from "./domain/schedule";
-import type { ActivationDto, ComposeDto, ContentItemDto, DailySettingsDto, HoodTargetDto, ImportDto, ItemListQuery, ScheduledListQuery } from "./hood-content.dto";
+import type { ActivationDto, ComposeDto, ContentItemDto, DailySettingsDto, HoodTargetDto, ImportDto, ItemListQuery, ScheduledListQuery, TakeDownEventDto } from "./hood-content.dto";
 import { ContentItem, DEFAULT_DAILY, HoodContentSettings, ScheduledPost, type ContentItemDocument, type DailySettings, type HoodContentSettingsDocument, type ScheduledPostDocument } from "./hood-content.schemas";
 
 export const PUBLISH_JOB = "hood-content.publish";
@@ -72,10 +76,20 @@ export class HoodContentService implements OnModuleInit, OnModuleDestroy {
     private readonly jobs: JobsService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
+    private readonly storage: StorageService,
+    @InjectConnection() private readonly connection: Connection,
   ) {}
 
   onModuleInit() {
     this.jobs.register(PUBLISH_JOB, (payload) => this.publish(String(payload.id)));
+    // A photo on a post still waiting to go out is in use; once it's out, the post itself keeps it.
+    this.storage.registerReferenceSource({
+      name: "hood-content",
+      inUse: async (urls) => {
+        const rows = await this.scheduled.find({ status: "scheduled", mediaUrls: { $in: urls } }).select({ mediaUrls: 1 }).lean<Pick<ScheduledPost, "mediaUrls">[]>().exec();
+        return rows.flatMap((r) => r.mediaUrls ?? []);
+      },
+    });
     void this.ensureTeamAccount().catch((err: unknown) => this.logger.error(`Couldn't set up the Hood Team account: ${(err as Error).message}`));
     const run = () => void this.dailyTick().catch((err: unknown) => this.logger.warn(`Daily prompt run failed: ${(err as Error).message}`));
     this.timer = setInterval(run, TICK_MS);
@@ -202,6 +216,17 @@ export class HoodContentService implements OnModuleInit, OnModuleDestroy {
     const runAt = dto.runAt ? new Date(dto.runAt) : new Date();
     if (runAt.getTime() < Date.now() - 60_000) throw new BadRequestException("That time has already passed.");
     if (runAt.getTime() > Date.now() + 90 * DAY_MS) throw new BadRequestException("Schedule up to 90 days ahead.");
+    // Said now, to the person posting, not later as a failed row per Hood.
+    if (category === "event") {
+      const start = new Date(dto.eventDate!);
+      const problem = eventDateProblem(start);
+      if (problem) throw new BadRequestException(problem);
+      if (dto.runAt && runAt >= start) throw new BadRequestException("Post it before the event starts.");
+    }
+    const mediaUrls = dto.mediaUrls?.length ? dto.mediaUrls : undefined;
+    if (mediaUrls && category === "poll") throw new BadRequestException("Polls can't have photos.");
+    const mediaProblem = mediaMixProblem(mediaUrls ?? []);
+    if (mediaProblem) throw new BadRequestException(mediaProblem);
 
     const hoods = await this.resolveHoods(dto);
     const batchId = randomUUID();
@@ -225,6 +250,8 @@ export class HoodContentService implements OnModuleInit, OnModuleDestroy {
         pollDays: dto.pollDays ?? item?.pollDays,
         eventDate: dto.eventDate ? new Date(dto.eventDate) : undefined,
         eventLocation: dto.eventLocation ? fillTemplate(dto.eventLocation, hood) : undefined,
+        mediaUrls,
+        multiHood: category === "event" && hoods.length > 1 ? true : undefined,
         pinDays: dto.pinDays ?? item?.pinDays,
         runAt,
         createdBy: actor.uid,
@@ -323,6 +350,84 @@ export class HoodContentService implements OnModuleInit, OnModuleDestroy {
     return { cancelled: modifiedCount };
   }
 
+  // ── Events ───────────────────────────────────────────────────────────────
+
+  /**
+   * GET /admin/hood-content/events: events posted from the admin, one row per "post to these Hoods"
+   * action, with where each stands and who is coming. Upcoming: soonest first. Past: latest first.
+   */
+  async listEvents(when: "upcoming" | "past" = "upcoming", now = new Date()) {
+    // The same end as everywhere else: an event lasts EVENT_LENGTH_MS.
+    const cutoff = new Date(now.getTime() - EVENT_LENGTH_MS);
+    const upcoming = when === "upcoming";
+    const batches = await this.scheduled.aggregate<{ _id: string }>([
+      { $match: { category: "event", eventDate: upcoming ? { $gt: cutoff } : { $lte: cutoff } } },
+      { $group: { _id: "$batchId", eventDate: { $first: "$eventDate" } } },
+      { $sort: { eventDate: upcoming ? 1 : -1, _id: 1 } },
+      { $limit: 100 },
+    ]);
+    if (!batches.length) return [];
+    const rows = await this.scheduled
+      .find({ batchId: { $in: batches.map((b) => b._id) } })
+      .sort({ _id: 1 })
+      .lean<(ScheduledPost & { _id: Types.ObjectId })[]>()
+      .exec();
+    const live = rows.filter((r) => r.status === "published" && r.postId).map((r) => r.postId!);
+    const [names, totals, up] = await Promise.all([this.hoodNames(rows.map((r) => r.hoodId)), this.postsService.rsvpTotals(live), this.livePosts(live)]);
+    return batches.map(({ _id: batchId }) => {
+      const mine = rows.filter((r) => r.batchId === batchId);
+      const first = mine[0]!;
+      let going = 0;
+      let interested = 0;
+      const hoods = mine.map((r) => {
+        // Taken down one by one (Admin → Posts) counts as taken down here too.
+        const isUp = r.status === "published" && !!r.postId && up.has(r.postId);
+        const t = isUp ? totals.get(r.postId!) : undefined;
+        going += t?.going ?? 0;
+        interested += t?.interested ?? 0;
+        return { hoodId: r.hoodId, hoodName: names.get(r.hoodId) ?? "Unknown Hood", status: r.status === "published" && !isUp ? ("cancelled" as const) : r.status, postId: isUp ? r.postId! : null, problem: r.problem ?? null };
+      });
+      return {
+        batchId,
+        message: first.message,
+        eventDate: first.eventDate!.toISOString(),
+        eventLocation: first.eventLocation ?? null,
+        mediaUrls: first.mediaUrls ?? [],
+        runAt: first.runAt.toISOString(),
+        ended: hasEnded(first.eventDate, now),
+        going,
+        interested,
+        hoods,
+      };
+    });
+  }
+
+  /**
+   * POST /admin/hood-content/events/:batchId/take-down: stop the copies that haven't gone out and remove
+   * the ones that have, in every Hood. Removed posts get no more
+   * reminders, and people who said they're going are told.
+   */
+  async takeDownEvent(actor: Viewer, batchId: string, dto: TakeDownEventDto): Promise<{ cancelled: number; removed: number }> {
+    if (!(await this.scheduled.exists({ batchId, category: "event" }))) throw new NotFoundException("Event not found.");
+    const result = await withTransaction(this.connection, async (session) => {
+      const { modifiedCount: cancelled } = await this.scheduled.updateMany({ batchId, status: "scheduled" }, { $set: { status: "cancelled" } }, { session }).exec();
+      const out = await this.scheduled.find({ batchId, status: "published", postId: { $type: "string" } }, { postId: 1 }, { session }).lean<Pick<ScheduledPost, "postId">[]>().exec();
+      const ids = out.map((r) => r.postId!);
+      await this.postsService.removeTeamPosts(ids, actor.uid, session);
+      const label = `Event taken down: ${ids.length} removed, ${cancelled} cancelled`;
+      await this.audit.record(actor, "hood_content_event_take_down", { type: "hood_content_batch", id: batchId, label }, { reason: dto.reason, note: dto.note }, session);
+      return { cancelled, ids };
+    });
+    for (const id of result.ids) await this.postsService.announce(id, { cancelled: dto.reason === "Cancelled" });
+    return { cancelled: result.cancelled, removed: result.ids.length };
+  }
+
+  /** Of these posts, the ones neighbours can still see. */
+  private async livePosts(ids: string[]): Promise<Set<string>> {
+    const rows = await this.posts.find({ _id: { $in: ids }, isActive: true, removedAt: null }).select({ _id: 1 }).lean<{ _id: unknown }[]>().exec();
+    return new Set(rows.map((r) => String(r._id)));
+  }
+
   async pin(actor: Viewer, postId: string, days: number) {
     await this.postsService.setPinned(postId, days > 0 ? new Date(Date.now() + days * DAY_MS) : null);
     await this.audit.record(actor, days > 0 ? "post_pin" : "post_unpin", { type: "post", id: postId, label: days > 0 ? `Pinned for ${days} day${days === 1 ? "" : "s"}` : "Unpinned" });
@@ -349,9 +454,10 @@ export class HoodContentService implements OnModuleInit, OnModuleDestroy {
       ...(s.category === "poll" &&
         s.pollOptions && { poll: { options: s.pollOptions.map((text, i) => ({ id: `o${i + 1}`, text })), closesAt: new Date(now + (s.pollDays ?? 5) * DAY_MS).toISOString() } }),
       ...(s.eventDate && { eventDate: s.eventDate.toISOString(), eventLocation: s.eventLocation }),
+      ...(s.mediaUrls?.length && { mediaUrls: s.mediaUrls }),
     } as CreatePostDto;
     try {
-      const post = await this.postsService.createAsTeam(s.hoodId, dto, { pinnedUntil: s.pinDays ? new Date(now + s.pinDays * DAY_MS) : null, contentItemId: s.contentItemId });
+      const post = await this.postsService.createAsTeam(s.hoodId, dto, { pinnedUntil: s.pinDays ? new Date(now + s.pinDays * DAY_MS) : null, contentItemId: s.contentItemId, multiHood: s.multiHood });
       await this.scheduled.updateOne({ _id: s._id }, { $set: { status: "published", postId: post._id, publishedAt: new Date() } }).exec();
       if (s.contentItemId) await this.items.updateOne({ _id: s.contentItemId }, { $inc: { timesUsed: 1 } }).exec();
     } catch (err) {

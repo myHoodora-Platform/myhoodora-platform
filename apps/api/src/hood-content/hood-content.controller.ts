@@ -4,7 +4,7 @@ import { CurrentViewer, type Viewer } from "../shared/auth/viewer";
 import { Can } from "../shared/authz/can.decorator";
 import { ApiNotFound, ApiStandardErrors } from "../shared/http/api-docs";
 import { ParseObjectIdPipe } from "../shared/http/pagination";
-import { ActivationDto, CalendarDayDto, ComposeDto, ContentItemDto, DailySettingsDto, ImportDto, ItemListQuery, PinDto, ScheduledListQuery } from "./hood-content.dto";
+import { ActivationDto, CalendarDayDto, ComposeDto, ContentItemDto, DailySettingsDto, EventListQuery, ImportDto, ItemListQuery, PinDto, ScheduledListQuery, TakeDownEventDto } from "./hood-content.dto";
 import { HoodContentService } from "./hood-content.service";
 
 /** What neighbours get from the Hood Team's content bank. */
@@ -108,6 +108,22 @@ export class AdminHoodContentController {
   cancelBatch(@CurrentViewer() viewer: Viewer, @Param("batchId") batchId: string) {
     if (!/^[\w-]{1,60}$/.test(batchId)) throw new BadRequestException("That isn't a batch.");
     return this.content.cancelBatch(viewer, batchId);
+  }
+
+  @Get("events")
+  @ApiOperation({ summary: "Events posted from the admin, one per batch, with their Hoods and RSVPs (?when=upcoming|past)" })
+  events(@Query() q: EventListQuery) {
+    return this.content.listEvents(q.when);
+  }
+
+  @Post("events/:batchId/take-down")
+  @Can("admin.access", "content.manage")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Take an event down in every Hood it went to → { cancelled, removed }" })
+  @ApiNotFound("Event")
+  takeDownEvent(@CurrentViewer() viewer: Viewer, @Param("batchId") batchId: string, @Body() body: TakeDownEventDto) {
+    if (!/^[\w-]{1,60}$/.test(batchId)) throw new BadRequestException("That isn't an event.");
+    return this.content.takeDownEvent(viewer, batchId, body);
   }
 
   @Get("daily")

@@ -1335,6 +1335,7 @@ Scale note: matching is a case-insensitive regex inside one Hood, which is fine 
 | Host | 2 days before | "Your event is in 2 days: n going, m interested" |
 | Host | 9–48 h after it ended | "How did {event} go?" Share photos or a thank-you. `kind: "event_followup"` |
 | Going | 9–48 h after it ended | "Hope you enjoyed {event}". Say thanks to the host. `kind: "event_followup"` |
+| Going | when it's removed before it ends (by staff, or deleted by its host) | "Cancelled: {event}" if staff gave that reason, otherwise "Taken down: {event}". Opens `/events`. `kind: "event_taken_down"`. Once per person; sent by the `events.taken-down` job, also to people who have moved Hood |
 
 - **Exactly once, even with several API instances:** each reminder is claimed with an atomic `$addToSet` on the RSVP (`remindersSent`) or the post (`hostNotices`) before it's sent. A missed window (API down) is skipped, never sent late.
 - Only people still in the event's Hood are reminded; people who blocked the host aren't; deactivated accounts are skipped.
@@ -1342,7 +1343,7 @@ Scale note: matching is a case-insensitive regex inside one Hood, which is fine 
 - `EVENT_REMINDERS_ENABLED=false` turns the scheduler off (default on).
 
 ### Notifications gain `kind` and `subjectId`
-`AppNotification` now has optional `kind` (`event_reminder` | `event_reminder_final` | `event_followup`) and `subjectId` (the event's post id). The web pop-up shows an **unread** `event_reminder_final` once:
+`AppNotification` now has optional `kind` (`event_reminder` | `event_reminder_final` | `event_followup` | `event_taken_down`) and `subjectId` (the event's post id). The web pop-up shows an **unread** `event_reminder_final` once:
 - buttons: View event, Add to calendar (an `.ics` file built in the browser, with its own 1-hour alarm), Can't go anymore (cancels the RSVP), Got it;
 - every choice marks it read; outside clicks don't dismiss it.
 
@@ -1682,9 +1683,10 @@ So nobody arrives to an empty Hood (plan: [product/hood-activation-plan.md](./pr
 - **`GET /hood-content/starters`** (any signed-in person): up to 6 `{ code, category, text }` conversation starters filled in for the caller's Hood, "Introduce yourself" (S01) first; `[]` before joining a Hood.
 - **Admin** (`/admin/hood-content`, `admin.access` to read; writes need `content.manage`, admins and owner; all audited):
   - `GET items?tag&q&active`, `POST items`, `PATCH items/:id` (text, poll, pin days, `cityVariants: [{ city, body }]`, `active`), `DELETE items/:id`, `POST items/import { markdown, overwrite? }` → `{ added, updated, unchanged, problems }`.
-  - `POST compose` `{ hoodIds | cities | allHoods, itemId?, message?, category?, pollOptions?, pollDays?, eventDate?, eventLocation?, pinDays?, runAt? }` → `{ batchId, hoods, scheduled, alreadyScheduled, needsLocalDetails }`. `{hood}`/`{city}` are filled per Hood. Text still containing `[FILL: …]` is never posted (the Hood's city version is used when there is one). No alerts.
+  - `POST compose` `{ hoodIds | cities | allHoods, itemId?, message?, category?, pollOptions?, pollDays?, eventDate?, eventLocation?, mediaUrls?, pinDays?, runAt? }` → `{ batchId, hoods, scheduled, alreadyScheduled, needsLocalDetails }`. `{hood}`/`{city}` are filled per Hood. Text still containing `[FILL: …]` is never posted (the Hood's city version is used when there is one). No alerts.
   - `POST activation` `{ target, startDate?, skipIfPostsAtLeast? (15) }`: the ten-day plan (`domain/schedule.ts`) in Hoods with fewer posts than the threshold; once per Hood and item, however often it is applied.
   - `GET scheduled?status&source&hoodId&batchId&limit`, `POST scheduled/:id/cancel`, `POST batches/:batchId/cancel`.
+  - **Events** (Admin → Events, 2026-12-30): posted with `compose` (`category: "event"`; the date rules of §23 are checked at once, and `runAt` must be before the event). `GET events?when=upcoming|past` → `TeamEvent[]`, one per batch, with each Hood's status and the going/interested totals. `POST events/:batchId/take-down { reason, note? }` → `{ cancelled, removed }`: stops the copies still waiting and removes the posted ones in every Hood; people going are told (§23). An event sent to several Hoods (`multiHood` on the post) is left out of the "from nearby" posts in other Hoods, where it would repeat. Neighbours get no new-event notification for Hood Team events; reminders to people who answered work as usual.
   - `GET daily`, `PATCH daily { enabled, hour, minNeighbours }`, `PUT daily/calendar/:date { code | null }`: one prompt a day at `hour` Lagos time in every open Hood (Hoods in their activation plan that day are skipped); chosen days override a Monday-aligned rotation of the `daily` items.
   - `PATCH posts/:id/pin { days }` (0 unpins; Hood Team posts only).
 - Every post goes out through the `hood-content.publish` job; a retried job returns the post it already made (`clientId = hc-<scheduled id>`).

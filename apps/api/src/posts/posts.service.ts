@@ -21,7 +21,7 @@ import type { LinkPreviewView } from "../links/link-preview.schema";
 import { LinkPreviewsService } from "../links/link-previews.service";
 import { linkAllowed } from "../moderation/blocked-sites";
 import { postAccess, type PostAccess } from "./domain/visibility";
-import { eventDateProblem, hasEnded } from "./domain/event-time";
+import { EVENT_TAKEN_DOWN_JOB, eventDateProblem, hasEnded } from "./domain/event-time";
 import { ALERT_EMAIL_JOB, HOOD_NUDGE_JOB, hoodNudgeJob } from "../nudges/nudge-jobs";
 import { decodePostContent, encodePostContent, postTypeFor, type PostMeta } from "./domain/post-meta";
 import type { CreatePostDto, FeedQuery } from "./dto/posts.dto";
@@ -121,6 +121,8 @@ export interface TeamPostOptions {
   pinnedUntil?: Date | null;
   /** The content bank item it came from. */
   contentItemId?: string;
+  /** The same event went to several Hoods. */
+  multiHood?: boolean;
 }
 
 /** How far from the neighbourhood's centre an alert's pin may be (or twice its radius, if larger). */
@@ -324,7 +326,7 @@ export class PostsService implements OnModuleInit {
         ...(card.preview && { linkPreview: card.preview }),
         ...(previewOff && { linkPreviewOff: true }),
         activeUntil,
-        ...(team && { source: "team" as const, pinnedUntil: team.pinnedUntil ?? null, contentItemId: team.contentItemId }),
+        ...(team && { source: "team" as const, pinnedUntil: team.pinnedUntil ?? null, contentItemId: team.contentItemId, ...(team.multiHood && { multiHood: true }) }),
       });
     } catch (err) {
       // Two copies of one submission arrived together and the other got there first: it created the post, and announces it.
@@ -507,6 +509,7 @@ export class PostsService implements OnModuleInit {
         neighborhoodId: { $in: near },
         visibility: { $in: ["anyone", "nearby"] },
         category: { $ne: "alert" },
+        multiHood: { $ne: true },
         isActive: true,
         removedAt: null,
         authorDeactivated: { $ne: true },
@@ -639,6 +642,13 @@ export class PostsService implements OnModuleInit {
     await this.posts.updateOne({ _id: p._id }, { $set: { isActive: false } }).exec();
     this.realtime.toHood(p.neighborhoodId, "post.deleted", { id });
     this.realtime.toStaffCoalesced("console.changed", "needs-reply");
+    await this.tellGoing(p);
+  }
+
+  /** An event came down before it ended: people who said they're going are told (event-reminders.service.ts). */
+  private async tellGoing(p: Pick<FeedPost, "category" | "eventDate"> & { _id: unknown }, cancelled = false): Promise<void> {
+    if (p.category !== "event" || !p.eventDate || hasEnded(p.eventDate)) return;
+    await this.jobs.enqueue(EVENT_TAKEN_DOWN_JOB, { postId: String(p._id), cancelled });
   }
 
   /** PATCH /posts/:id/alert — author or staff (Hood Leads in a later phase). */
@@ -662,6 +672,26 @@ export class PostsService implements OnModuleInit {
     if (!res.matchedCount) throw new NotFoundException("Alert not found.");
   }
 
+  /** Take down Hood Team posts together (an event sent to many Hoods). Announce them once the change has committed. */
+  async removeTeamPosts(ids: string[], actorUid: string, session?: ClientSession): Promise<void> {
+    await this.posts.updateMany({ _id: { $in: ids }, source: "team", removedAt: null }, { $set: { removedAt: new Date(), removedBy: actorUid } }, { session }).exec();
+  }
+
+  /** Going and interested per post, for staff lists. */
+  async rsvpTotals(ids: string[]): Promise<Map<string, { going: number; interested: number }>> {
+    const rows = await this.rsvps.aggregate<{ _id: { postId: string; status: "going" | "interested" }; n: number }>([
+      { $match: { postId: { $in: ids } } },
+      { $group: { _id: { postId: "$postId", status: "$status" }, n: { $sum: 1 } } },
+    ]);
+    const out = new Map<string, { going: number; interested: number }>();
+    for (const r of rows) {
+      const t = out.get(r._id.postId) ?? { going: 0, interested: 0 };
+      t[r._id.status] = r.n;
+      out.set(r._id.postId, t);
+    }
+    return out;
+  }
+
   async setRemoved(id: string, removed: boolean, actorUid: string, session?: ClientSession): Promise<void> {
     await this.posts
       .updateOne({ _id: id }, removed ? { $set: { removedAt: new Date(), removedBy: actorUid } } : { $set: { removedAt: null }, $unset: { removedBy: 1 } }, { session })
@@ -677,12 +707,13 @@ export class PostsService implements OnModuleInit {
   }
 
   /** Live update after a change made without the post in hand (staff actions, moderation). */
-  async announce(id: string): Promise<void> {
+  async announce(id: string, opts: { cancelled?: boolean } = {}): Promise<void> {
     const p = await this.findRaw(id);
     if (!p) return;
     if (!p.isActive || p.removedAt) {
       this.realtime.toHood(p.neighborhoodId, "post.deleted", { id });
       this.realtime.toStaffCoalesced("console.changed", "needs-reply");
+      await this.tellGoing(p, opts.cancelled);
     } else this.changed(p);
   }
 
